@@ -89,8 +89,10 @@ String playerScript(String url, PlayerFrame look) {
     var d = e.data;
     try { send('message', { origin: e.origin, data: typeof d === 'string' ? d : JSON.stringify(d) }); } catch (_) {}
   });
+  var answered = false;
+  function loaded(){ if (!answered) { answered = true; send('loaded', null); } }
   f.addEventListener('load', function(){
-    send('loaded', null);
+    loaded();
     var post = function(m){ try { f.contentWindow.postMessage(JSON.stringify(m), origin); } catch (_) {} };
     if (kind === 'youtube') {
       post({ event: 'listening', id: 1, channel: 'widget' });
@@ -100,6 +102,13 @@ String playerScript(String url, PlayerFrame look) {
     }
   });
   document.body.appendChild(f);
+  // WebView2 can hold a frame's load event back for a long time (Edge defers load events while
+  // lazily loaded images are pending), so the site answering at all counts as loaded too; not
+  // answering is the failure the web app's EmbedPlayer checks for the same way.
+  try {
+    fetch(f.src, { mode: 'no-cors', credentials: 'omit', referrerPolicy: 'origin' })
+      .then(loaded, function(){ if (!answered) send('failed', null); });
+  } catch (_) {}
 })();
 ''';
 }
@@ -204,6 +213,12 @@ class _WebPlayerState extends State<WebPlayer> {
   bool _loaded = false;
   bool _failed = false;
   bool _fullscreen = false;
+
+  /// The player itself is fullscreen (its own button), so Campfire's bar is hidden.
+  bool _pageFullscreen = false;
+
+  /// Window ids of popups waiting for their throwaway view (see onCreateWindow).
+  final List<int> _popups = [];
   FrameProgress? _last;
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -252,12 +267,19 @@ class _WebPlayerState extends State<WebPlayer> {
     ).catchError((_) {});
   }
 
+  void _markLoaded() {
+    _loaded = true;
+    _timeout?.cancel();
+  }
+
   void _onMessage(List<dynamic> args) {
     final payload = args.isEmpty ? null : args.first;
     if (payload is! Map || payload['data'] is! String) return;
     final origin = Uri.tryParse(payload['origin'] as String? ?? '');
     // Only what the player's own site says counts.
     if (origin == null || origin.host != _host) return;
+    // A player that talks has loaded.
+    _markLoaded();
     switch (readFrameMessage(_host, payload['data'] as String)) {
       case FrameClosed():
         _save(force: true);
@@ -273,11 +295,12 @@ class _WebPlayerState extends State<WebPlayer> {
     }
   }
 
-  Future<void> _toggleFullscreen() async {
-    final next = !_fullscreen;
-    await windowManager.setFullScreen(next);
-    if (mounted) setState(() => _fullscreen = next);
+  Future<void> _setFullscreen(bool on) async {
+    await windowManager.setFullScreen(on);
+    if (mounted) setState(() => _fullscreen = on);
   }
+
+  Future<void> _toggleFullscreen() => _setFullscreen(!_fullscreen);
 
   void _switch(String id) => widget.onSelect(id, _last?.currentTime);
 
@@ -319,13 +342,8 @@ class _WebPlayerState extends State<WebPlayer> {
       ),
       onWebViewCreated: (controller) {
         controller.addJavaScriptHandler(handlerName: 'message', callback: _onMessage);
-        controller.addJavaScriptHandler(
-          handlerName: 'loaded',
-          callback: (_) {
-            _loaded = true;
-            _timeout?.cancel();
-          },
-        );
+        controller.addJavaScriptHandler(handlerName: 'loaded', callback: (_) => _markLoaded());
+        controller.addJavaScriptHandler(handlerName: 'failed', callback: (_) => _fail());
       },
       // The page itself never goes anywhere else: what a player's frame does stays in the frame.
       shouldOverrideUrlLoading: (controller, action) async {
@@ -334,7 +352,32 @@ class _WebPlayerState extends State<WebPlayer> {
         final initial = action.request.url?.toString().startsWith(webBaseUrl) ?? false;
         return scheme == 'about' || scheme == 'data' || initial ? NavigationActionPolicy.ALLOW : NavigationActionPolicy.CANCEL;
       },
-      onCreateWindow: (controller, request) async => false,
+      // Popups (a player's ads, its "open the full site") never open here, as on Android, where
+      // supportMultipleWindows is off and this isn't asked. Windows asks for every window.open and
+      // needs a real answer: an unclaimed one is loaded into this view instead (the plugin's loadUrl
+      // fallback — Zoryva's first move, a test window.open(""), replaced the whole player with
+      // about:blank), and a claimed one holds the page's window.open until a view with its window id
+      // exists (which froze the player). So it gets a hidden throwaway view, closed straight away.
+      onCreateWindow: (controller, request) async {
+        if (!Platform.isWindows) return false;
+        setState(() => _popups.add(request.windowId));
+        return true;
+      },
+      // The player's own fullscreen button: WebView2 only says the page wants it, so on Windows the
+      // window goes fullscreen with it and Campfire's bar steps aside; leaving (its button, Esc)
+      // brings both back.
+      onEnterFullscreen: Platform.isWindows
+          ? (controller) {
+              setState(() => _pageFullscreen = true);
+              _setFullscreen(true);
+            }
+          : null,
+      onExitFullscreen: Platform.isWindows
+          ? (controller) {
+              setState(() => _pageFullscreen = false);
+              _setFullscreen(false);
+            }
+          : null,
       onPermissionRequest: (controller, request) async =>
           PermissionResponse(resources: request.resources, action: PermissionResponseAction.DENY),
       onReceivedError: (controller, request, error) {
@@ -351,13 +394,38 @@ class _WebPlayerState extends State<WebPlayer> {
         right: !bare,
         child: Column(
           children: [
-            if (!bare) _bar(title),
-            Expanded(child: view),
+            if (!bare && !_pageFullscreen) _bar(title),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: view),
+                  for (final id in _popups)
+                    Positioned(
+                      key: ValueKey(id),
+                      left: 0,
+                      top: 0,
+                      width: 1,
+                      height: 1,
+                      child: IgnorePointer(child: Opacity(opacity: 0, child: _popupSink(id))),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+
+  /// The window a popup asked for (Windows only, see onCreateWindow): created so the page's
+  /// window.open gets its answer, scripts off, and removed — which closes it — once it exists.
+  Widget _popupSink(int windowId) => InAppWebView(
+        windowId: windowId,
+        initialSettings: InAppWebViewSettings(javaScriptEnabled: false, transparentBackground: true),
+        onWebViewCreated: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _popups.remove(windowId));
+        }),
+      );
 
   Widget _bar(String title) {
     final others = widget.others;
