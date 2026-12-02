@@ -132,8 +132,18 @@ void main() {
       'https://zoryva.me/embed/movie/603?a=1&b="2"',
       const PlayerFrame(allow: 'autoplay; fullscreen', sandbox: 'allow-scripts allow-same-origin', allowFullscreen: false),
     );
-    expect(page, contains('src="https://zoryva.me/embed/movie/603?a=1&amp;b=&quot;2&quot;"'));
-    expect(page, contains('sandbox="allow-scripts allow-same-origin"'));
-    expect(page, isNot(contains('allowfullscreen')));
+    expect(page, contains(r'f.src = "https://zoryva.me/embed/movie/603?a=1&b=\"2\"";'));
+    expect(page, contains("f.setAttribute('sandbox', \"allow-scripts allow-same-origin\");"));
+    expect(page, contains('if (false) f.setAttribute'));
+  });
+
+  test("the player's script can't be ended early by an address", () {
+    final script = playerScript('https://example.com/e?x=</script><script>alert(1)</script>', const PlayerFrame());
+    expect(script, isNot(contains('</script>')));
+  });
+
+  test('Windows builds the player in a page on the web app\'s address', () {
+    expect(playerHostUrl, endsWith('/player-host.html'));
+    expect(playerHostUrl, isNot(contains('//player-host')));
   });
 }

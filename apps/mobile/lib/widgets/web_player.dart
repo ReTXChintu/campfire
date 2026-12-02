@@ -33,25 +33,44 @@ String _withApi(String url) {
   return u.replace(queryParameters: {...u.queryParameters, 'enablejsapi': '1', 'origin': Uri.parse(webBaseUrl).origin}).toString();
 }
 
-String _attr(String value) =>
-    value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+/// A JavaScript literal that is also safe inside an HTML `<script>`.
+String _js(Object? value) => jsonEncode(value).replaceAll('</', r'<\/').replaceAll('<!--', r'<\!--');
 
-/// The page the web view loads: the player in one full-size frame with the attributes its embed code
-/// gave it — the same sandbox the web app applies — and a script passing the frame's messages on.
-String playerPage(String url, PlayerFrame look) {
+/// Campfire's own blank page on the web app's address (apps/frontend/public/player-host.html). On
+/// Windows the player is built inside it: WebView2 can't give a page made from a string an address
+/// (the plugin's loadData is NavigateToString, which ignores `baseUrl`), and players such as Zoryva
+/// refuse to be framed by a page that has none (`frame-ancestors *` only matches http(s) pages).
+String get playerHostUrl => '${webBaseUrl.replaceFirst(RegExp(r'/+$'), '')}/player-host.html';
+
+/// A frame of this site's own pages must not share its origin (web EmbedPlayer.tsx's safeSandbox).
+/// The server refuses such an address too.
+String _safeSandbox(String url, String sandbox) {
+  if (Uri.tryParse(url)?.authority != Uri.tryParse(webBaseUrl)?.authority) return sandbox;
+  return sandbox.split(' ').where((flag) => flag.isNotEmpty && flag != 'allow-same-origin').join(' ');
+}
+
+/// The script that fills a page with the player: one full-size frame with the attributes its embed
+/// code gave it — the same sandbox the web app applies — passing the frame's messages on to the app.
+String playerScript(String url, PlayerFrame look) {
   final src = _withApi(url);
   final host = Uri.tryParse(src)?.host ?? '';
   final kind = _youtubeHost.hasMatch(host) ? 'youtube' : (host == 'player.vimeo.com' ? 'vimeo' : 'other');
-  return '''<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>
-</head><body>
-<iframe id="f" src="${_attr(src)}" allow="${_attr(look.allow)}"${look.allowFullscreen ? ' allowfullscreen' : ''} sandbox="${_attr(look.sandbox)}" referrerpolicy="${_attr(look.referrerPolicy)}"></iframe>
-<script>
+  return '''
 (function(){
-  var f = document.getElementById('f');
-  var origin = ${jsonEncode(Uri.tryParse(src)?.origin ?? '')};
-  var kind = ${jsonEncode(kind)};
+  if (window.__campfirePlayer) return;
+  window.__campfirePlayer = true;
+  var style = document.createElement('style');
+  style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}';
+  document.head.appendChild(style);
+  var f = document.createElement('iframe');
+  f.id = 'f';
+  f.setAttribute('allow', ${_js(look.allow)});
+  if (${_js(look.allowFullscreen)}) f.setAttribute('allowfullscreen', '');
+  f.setAttribute('sandbox', ${_js(_safeSandbox(src, look.sandbox))});
+  f.setAttribute('referrerpolicy', ${_js(look.referrerPolicy)});
+  f.src = ${_js(src)};
+  var origin = ${_js(Uri.tryParse(src)?.origin ?? '')};
+  var kind = ${_js(kind)};
   var queue = [];
   var ready = false;
   function send(name, payload){
@@ -80,9 +99,16 @@ String playerPage(String url, PlayerFrame look) {
       post({ method: 'addEventListener', value: 'error' });
     }
   });
+  document.body.appendChild(f);
 })();
-</script></body></html>''';
+''';
 }
+
+/// The page the Android web view loads from a string; there `baseUrl` does give it the web app's
+/// address. Windows loads [playerHostUrl] and runs [playerScript] in it instead.
+String playerPage(String url, PlayerFrame look) => '''<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body><script>${playerScript(url, look)}</script></body></html>''';
 
 /// What a message from the frame means, as far as Campfire cares.
 sealed class FrameMessage {
@@ -263,13 +289,24 @@ class _WebPlayerState extends State<WebPlayer> {
     // A phone held sideways gives the player everything; the bar comes back upright.
     final bare = Platform.isAndroid && !isAndroidTv && size.width > size.height;
 
+    // See playerHostUrl: Windows needs a page with a real address around the player.
+    final hosted = Platform.isWindows;
     final view = InAppWebView(
-      initialData: InAppWebViewInitialData(
-        data: playerPage(_url, widget.player.frame),
-        baseUrl: WebUri(webBaseUrl),
-        mimeType: 'text/html',
-        encoding: 'utf-8',
-      ),
+      initialUrlRequest: hosted ? URLRequest(url: WebUri(playerHostUrl)) : null,
+      initialData: hosted
+          ? null
+          : InAppWebViewInitialData(
+              data: playerPage(_url, widget.player.frame),
+              baseUrl: WebUri(webBaseUrl),
+              mimeType: 'text/html',
+              encoding: 'utf-8',
+            ),
+      onLoadStop: hosted
+          ? (controller, url) {
+              if (url?.toString() != playerHostUrl) return;
+              controller.evaluateJavascript(source: playerScript(_url, widget.player.frame));
+            }
+          : null,
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         mediaPlaybackRequiresUserGesture: false,
