@@ -6,7 +6,16 @@ import { Skeleton } from "../ui/States";
 import { SOURCE_CHOICE, SourceChoiceLabel } from "../SourceChoice";
 
 /** What a Play button opens: the sources added in admin, each playing the title from itself. */
-export default function SourceMenu({ title, headingClass }: { title: TmdbRef; headingClass?: string }) {
+export default function SourceMenu({
+  title,
+  headingClass,
+  heading,
+}: {
+  title: TmdbRef;
+  headingClass?: string;
+  /** A plainer heading than "Play from", e.g. which episode is being played. */
+  heading?: string;
+}) {
   const { data, isLoading, isError, refetch } = useSources();
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -15,7 +24,11 @@ export default function SourceMenu({ title, headingClass }: { title: TmdbRef; he
 
   return (
     <section ref={section} aria-label="Play from" className="grid scroll-my-6 gap-3">
-      {headingClass && <h3 className={headingClass}>Play from</h3>}
+      {heading ? (
+        <h4 className="text-sm font-semibold text-text-secondary">{heading}</h4>
+      ) : (
+        headingClass && <h3 className={headingClass}>Play from</h3>
+      )}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {data?.map((source) => (
           <li key={source.id}>

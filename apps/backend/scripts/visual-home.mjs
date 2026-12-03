@@ -11,6 +11,7 @@
 // filenames. Production is never written to either way.
 //
 // --explore takes only the Explore page's shots (rows, filters, a title's where-to-watch panel).
+// --episodes takes only a series panel's episode list (desktop and phone), with one episode's sources open.
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -29,6 +30,7 @@ const WebSocket = require("ws");
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const RENAME = process.argv.includes("--rename");
 const EXPLORE_ONLY = process.argv.includes("--explore");
+const EPISODES_ONLY = process.argv.includes("--episodes");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -204,6 +206,21 @@ try {
   await send("Page.navigate", { url: `http://127.0.0.1:${WEB_PORT}/login` });
   await sleep(2000);
   await send("Runtime.evaluate", { expression: `localStorage.setItem("campfire_token", ${JSON.stringify(token)})` });
+  if (EPISODES_ONLY) {
+    // A series' panel at its episode list, then with one episode's sources open.
+    const toEpisodes = `document.getElementById("detail-episodes-heading")?.scrollIntoView({ block: "start" })`;
+    const openEpisode = `(() => {
+      const row = document.querySelectorAll('#detail-episodes-heading ~ * button, section[aria-labelledby="detail-episodes-heading"] ol button')[1];
+      row?.click();
+      setTimeout(() => row?.scrollIntoView({ block: "start" }), 800);
+    })()`;
+    await shot("episodes-desktop", 1440, 900, { path: "/explore?title=tv-1399", then: toEpisodes });
+    await shot("episodes-desktop-sources", 1440, 900, { path: "/explore?title=tv-1399", then: openEpisode });
+    await shot("episodes-desktop-top", 1440, 900, { path: "/explore?title=tv-1399" });
+    await shot("episodes-phone", 390, 844, { path: "/explore?title=tv-1399", then: toEpisodes });
+    await shot("episodes-phone-sources", 390, 844, { path: "/explore?title=tv-1399", then: openEpisode });
+    throw Object.assign(new Error("episodes only"), { done: true });
+  }
   // Explore: all of TMDb, with Game of Thrones' panel open (it streams on JioHotstar in India).
   // The fisheye wall: as it opens, after a drag (then hovering a poster), zoomed out, with one
   // clicked open, on a phone, and with "In Campfire" on.

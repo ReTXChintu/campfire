@@ -290,37 +290,38 @@ function DetailBody({ d, startChoosing }: { d: Detail; startChoosing: boolean })
             </div>
             {d.tagline && <p className="text-base italic text-text-tertiary">{d.tagline}</p>}
             {d.overview && <p className="max-w-[80ch] text-base leading-relaxed text-[#d8d1c6]">{d.overview}</p>}
-
-            {d.cast.length > 0 && (
-              <section aria-labelledby="explore-cast-heading" className="mt-3 grid gap-3">
-                <h3 id="explore-cast-heading" className={HEADING}>
-                  Cast
-                </h3>
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-                  {d.cast.map((person, i) => (
-                    <li key={`${person.name}-${i}`} className="flex min-w-0 items-center gap-3">
-                      {person.profileUrl ? (
-                        <img src={person.profileUrl} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-full bg-surface object-cover object-top" />
-                      ) : (
-                        <span className="h-14 w-14 shrink-0 rounded-full bg-surface" aria-hidden="true" />
-                      )}
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold leading-tight text-white">{person.name}</span>
-                        {person.character && (
-                          <span className="mt-0.5 line-clamp-2 block text-xs leading-tight text-text-tertiary">{person.character}</span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
           </div>
 
           <WhereToWatch d={d} />
         </div>
 
+        {/* Straight after what it's about, as on the big streaming services: a series is its episodes. */}
         {d.tmdbType === "tv" && <EpisodeList seriesId={d.tmdbId} headingClass={HEADING} />}
+
+        {d.cast.length > 0 && (
+          <section aria-labelledby="explore-cast-heading" className="grid gap-3">
+            <h3 id="explore-cast-heading" className={HEADING}>
+              Cast
+            </h3>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
+              {d.cast.map((person, i) => (
+                <li key={`${person.name}-${i}`} className="flex min-w-0 items-center gap-3">
+                  {person.profileUrl ? (
+                    <img src={person.profileUrl} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-full bg-surface object-cover object-top" />
+                  ) : (
+                    <span className="h-14 w-14 shrink-0 rounded-full bg-surface" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold leading-tight text-white">{person.name}</span>
+                    {person.character && (
+                      <span className="mt-0.5 line-clamp-2 block text-xs leading-tight text-text-tertiary">{person.character}</span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <MoreLikeThis d={d} />
 

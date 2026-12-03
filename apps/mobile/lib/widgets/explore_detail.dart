@@ -35,9 +35,10 @@ Future<void> showExploreDetail(BuildContext context, {required String tmdbType, 
         alignment: Alignment.centerRight,
         child: Material(
           color: AppColors.bgElevated,
-          // Room for the episode list and "More like this" beside a big screen's edge.
+          // Room for the episode list (still, name and what happens side by side) and "More like
+          // this" beside a big screen's edge.
           child: SizedBox(
-            width: (MediaQuery.sizeOf(context).width * 0.55).clamp(460.0, 760.0),
+            width: (MediaQuery.sizeOf(context).width * 0.66).clamp(480.0, 1000.0),
             height: double.infinity,
             child: body,
           ),
@@ -268,14 +269,10 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
                     tmdb: TmdbRef(type: d.tmdbType, id: d.tmdbId),
                     padding: const EdgeInsets.only(top: 14),
                   ),
-                  if (d.libraryRoute != null) ...[const SizedBox(height: 18), _inLibrary(d)],
-                  const SizedBox(height: 22),
-                  _where(d),
-                  if (d.libraryRoute == null) ...[const SizedBox(height: 20), _requestBlock(d)],
-                  if (d.cast.isNotEmpty) ...[const SizedBox(height: 24), _cast(d)],
-                  // Not for a test's title, which has no network behind it.
+                  // Straight after what it's about, as on the big streaming services: a series is
+                  // its episodes. Not for a test's title, which has no network behind it.
                   if (d.isSeries && widget.initial == null) ...[
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 26),
                     SeriesEpisodeList(
                       key: ValueKey('episodes-${d.tmdbId}'),
                       seriesId: d.tmdbId,
@@ -284,6 +281,11 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
                       },
                     ),
                   ],
+                  if (d.libraryRoute != null) ...[const SizedBox(height: 18), _inLibrary(d)],
+                  const SizedBox(height: 22),
+                  _where(d),
+                  if (d.libraryRoute == null) ...[const SizedBox(height: 20), _requestBlock(d)],
+                  if (d.cast.isNotEmpty) ...[const SizedBox(height: 24), _cast(d)],
                   _moreLikeThis(),
                   const SizedBox(height: 22),
                   const Text(
