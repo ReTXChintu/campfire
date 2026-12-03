@@ -1,4 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import EpisodeList from "./explore/EpisodeList";
+import SourceMenu from "./explore/SourceMenu";
+import { useSeriesEpisodes } from "../lib/play";
 import SeasonDropdown from "./SeasonDropdown";
 import DetailHeader from "./DetailHeader";
 import EpisodeRow from "./EpisodeRow";
@@ -63,6 +67,13 @@ export default function SeriesView({
   const resumeProgress = resume ? progressByFileId.get(resume.id) : undefined;
   const formats = formatsOf([...seasonItems, ...specialItems]);
   const selectedSeason = seasons.find((season) => season.id === selectedSeasonId);
+  // A series TMDb knows is shown as TMDb lists it — every season and episode, not just the files
+  // here — and plays from the sources, as in the details panel. Only an unmatched one lists files.
+  const tmdbSeries = meta.tmdb?.type === "tv" ? meta.tmdb.id : null;
+  const [choosing, setChoosing] = useState(false);
+  const { data: series } = useSeriesEpisodes(tmdbSeries, null);
+  const at = series && `S${series.resume.season} E${series.resume.episode}`;
+  const playLabel = at ? `${series.resume.started ? "Resume" : "Play"} ${at}` : "Play";
 
   return (
     <main className="w-full flex-1 pb-16">
@@ -76,7 +87,7 @@ export default function SeriesView({
         // The seasons the library actually holds, which is often not all TMDb lists.
         metaExtra={[seasons.length > 1 ? `${seasons.length} seasons here` : null]}
         facts={[
-          { label: "Seasons", value: seasons.length },
+          ...(seasons.length > 0 ? [{ label: "Seasons", value: seasons.length }] : []),
           {
             label: "Episodes",
             value: `${seasonItems.length}${selectedSeason ? ` in ${selectedSeason.name}` : ""}`,
@@ -86,78 +97,105 @@ export default function SeriesView({
           ...languageFacts(languages),
         ]}
         actions={
-          resume && (
-            <>
-              <Link
-                to={`/watch/${resume.id}`}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black transition hover:brightness-110"
-              >
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-                  <polygon points="8,5 19,12 8,19" />
-                </svg>
-                {resumeProgress && !resumeProgress.completed && resumeProgress.positionSeconds > 0
-                  ? "Resume"
-                  : "Play first episode"}
-              </Link>
-              <span className="inline-flex min-h-11 items-center text-sm text-text-secondary">{resume.name}</span>
-            </>
+          tmdbSeries ? (
+            <button
+              type="button"
+              onClick={() => setChoosing((open) => !open)}
+              aria-expanded={choosing}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black transition hover:brightness-110"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+                <polygon points="8,5 19,12 8,19" />
+              </svg>
+              {playLabel}
+            </button>
+          ) : (
+            resume && (
+              <>
+                <Link
+                  to={`/watch/${resume.id}`}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black transition hover:brightness-110"
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+                    <polygon points="8,5 19,12 8,19" />
+                  </svg>
+                  {resumeProgress && !resumeProgress.completed && resumeProgress.positionSeconds > 0
+                    ? "Resume"
+                    : "Play first episode"}
+                </Link>
+                <span className="inline-flex min-h-11 items-center text-sm text-text-secondary">{resume.name}</span>
+              </>
+            )
           )
         }
       />
 
+      {tmdbSeries && choosing && (
+        <div className={`${PAGE_X} pt-6`}>
+          {/* The series plays where the viewer stopped (the server works it out). */}
+          <SourceMenu title={{ type: "tv", id: tmdbSeries }} heading={`${playLabel}, from`} />
+        </div>
+      )}
+
       <CastRow cast={meta.cast} />
       <Trailer tmdb={meta.tmdb} className={`${PAGE_X} pt-8`} />
 
-      <section className={`${PAGE_X} pt-8`}>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <h2 className="font-display text-2xl tracking-wide text-white">Episodes</h2>
-          {seasons.length > 1 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor="season-select" className="text-xs font-semibold text-text-secondary">
-                Season
-              </label>
-              <SeasonDropdown folderId={folderId} seasons={seasons} selectedId={selectedSeasonId} />
-            </div>
-          )}
+      {tmdbSeries ? (
+        <div className={`${PAGE_X} pt-8`}>
+          <EpisodeList seriesId={tmdbSeries} headingClass="font-display text-2xl tracking-wide text-white" />
         </div>
-
-        {seasonItems.length === 0 ? (
-          <EmptyState
-            title="No episodes in this season yet"
-            message="Pick another season, or ask the admin to publish this one."
-          />
-        ) : (
-          <div className="grid gap-1 lg:grid-cols-2 lg:gap-x-6">
-            {seasonItems.map((item, index) =>
-              item.kind === "video" ? (
-                <EpisodeRow key={item.id} item={item} index={index} progress={progressByFileId.get(item.id)} />
-              ) : (
-                <Link
-                  key={item.id}
-                  to={`/folder/${item.id}`}
-                  className="rounded-xl border border-divider p-3 text-sm font-semibold text-white transition hover:bg-surface"
-                >
-                  {item.name}
-                </Link>
-              ),
+      ) : (
+        <section className={`${PAGE_X} pt-8`}>
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <h2 className="font-display text-2xl tracking-wide text-white">Episodes</h2>
+            {seasons.length > 1 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="season-select" className="text-xs font-semibold text-text-secondary">
+                  Season
+                </label>
+                <SeasonDropdown folderId={folderId} seasons={seasons} selectedId={selectedSeasonId} />
+              </div>
             )}
           </div>
-        )}
 
-        {specialItems.length > 0 && (
-          <>
-            <div className="filmstrip my-8" />
-            <h2 className="mb-4 font-display text-2xl tracking-wide text-white">Specials</h2>
+          {seasonItems.length === 0 ? (
+            <EmptyState
+              title="No episodes in this season yet"
+              message="Pick another season, or ask the admin to publish this one."
+            />
+          ) : (
             <div className="grid gap-1 lg:grid-cols-2 lg:gap-x-6">
-              {specialItems.map((item, index) =>
+              {seasonItems.map((item, index) =>
                 item.kind === "video" ? (
                   <EpisodeRow key={item.id} item={item} index={index} progress={progressByFileId.get(item.id)} />
-                ) : null,
+                ) : (
+                  <Link
+                    key={item.id}
+                    to={`/folder/${item.id}`}
+                    className="rounded-xl border border-divider p-3 text-sm font-semibold text-white transition hover:bg-surface"
+                  >
+                    {item.name}
+                  </Link>
+                ),
               )}
             </div>
-          </>
-        )}
-      </section>
+          )}
+
+          {specialItems.length > 0 && (
+            <>
+              <div className="filmstrip my-8" />
+              <h2 className="mb-4 font-display text-2xl tracking-wide text-white">Specials</h2>
+              <div className="grid gap-1 lg:grid-cols-2 lg:gap-x-6">
+                {specialItems.map((item, index) =>
+                  item.kind === "video" ? (
+                    <EpisodeRow key={item.id} item={item} index={index} progress={progressByFileId.get(item.id)} />
+                  ) : null,
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </main>
   );
 }

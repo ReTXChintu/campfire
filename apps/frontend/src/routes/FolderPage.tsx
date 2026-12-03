@@ -53,7 +53,8 @@ export default function FolderPage() {
 
   const progressByFileId = new Map<string, WatchProgress>(data.progress.map((entry) => [entry.fileId, entry]));
 
-  if (data.mode === "flat") {
+  // A series whose episodes all sit in one folder is still a series: TMDb's seasons and episodes.
+  if (data.mode === "flat" && data.tmdb?.type !== "tv") {
     return (
       <FolderView
         folderId={data.folderId}
@@ -76,10 +77,10 @@ export default function FolderPage() {
       thumbnailFileId={data.thumbnailFileId}
       meta={data}
       languages={data.languages}
-      seasons={data.seasons}
-      selectedSeasonId={data.selectedSeasonId}
-      seasonItems={data.seasonItems}
-      specialItems={data.specialItems}
+      seasons={data.mode === "flat" ? [] : data.seasons}
+      selectedSeasonId={data.mode === "flat" ? "" : data.selectedSeasonId}
+      seasonItems={data.mode === "flat" ? data.items : data.seasonItems}
+      specialItems={data.mode === "flat" ? [] : data.specialItems}
       progressByFileId={progressByFileId}
     />
   );

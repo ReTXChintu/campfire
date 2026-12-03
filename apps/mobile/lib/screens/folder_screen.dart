@@ -10,6 +10,7 @@ import '../widgets/title_meta_views.dart';
 import '../models/title_meta.dart';
 import '../widgets/media_card.dart';
 import '../widgets/opinion_buttons.dart';
+import '../widgets/title_play.dart';
 import '../widgets/trailer_button.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/ui_kit.dart';
@@ -36,6 +37,11 @@ class _FolderScreenState extends State<FolderScreen> {
   // The last successful load. Kept so a background refresh (see [_onPlayerClosed]) swaps the
   // episode list in place instead of flashing the skeleton.
   FolderResponse? _last;
+
+  // A series TMDb knows: Play opens the sources ([_choosing]), named after where the viewer is
+  // ([_series], from the episode list).
+  bool _choosing = false;
+  SeriesEpisodes? _series;
 
   @override
   void initState() {
@@ -112,6 +118,11 @@ class _FolderScreenState extends State<FolderScreen> {
           final resume = _resumeTarget(episodes, progressByFileId);
           final width = MediaQuery.sizeOf(context).width;
           final gutter = AppLayout.gutter(width);
+          // A series TMDb knows is listed as TMDb has it — every season and episode, not only the
+          // files here — and plays from the sources, as in the details panel. Only one TMDb
+          // doesn't know lists its files. (A series kept in one folder, with no season folders,
+          // comes as a flat folder, so it's TMDb's type that says it's a series.)
+          final tmdbSeries = data.meta.tmdb?.type == 'tv' ? data.meta.tmdb!.id : null;
 
           return ListView(
             padding: const EdgeInsets.only(bottom: 32),
@@ -161,26 +172,38 @@ class _FolderScreenState extends State<FolderScreen> {
                       _Synopsis(text: data.meta.overview!),
                     ],
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        if (resume != null)
-                          FilledButton.icon(
-                            onPressed: () => context.push('/watch/${resume.item.id}'),
-                            icon: const Icon(Icons.play_arrow, size: 20),
-                            label: Text(resume.resuming ? 'Resume' : 'Play'),
-                          ),
-                        if (resume != null) const SizedBox(width: 10),
-                        if (resume?.resuming == true)
-                          Expanded(
-                            child: Text(
-                              MediaMeta.parse(resume!.item.name).title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
-                            ),
-                          ),
+                    if (tmdbSeries != null) ...[
+                      FilledButton.icon(
+                        onPressed: () => setState(() => _choosing = !_choosing),
+                        icon: const Icon(Icons.play_arrow, size: 20),
+                        label: Text(_series?.playLabel ?? 'Play'),
+                      ),
+                      if (_choosing) ...[
+                        const SizedBox(height: 12),
+                        // The series plays where the viewer stopped (the server works it out).
+                        SourceMenu(type: 'tv', id: tmdbSeries),
                       ],
-                    ),
+                    ] else
+                      Row(
+                        children: [
+                          if (resume != null)
+                            FilledButton.icon(
+                              onPressed: () => context.push('/watch/${resume.item.id}'),
+                              icon: const Icon(Icons.play_arrow, size: 20),
+                              label: Text(resume.resuming ? 'Resume' : 'Play'),
+                            ),
+                          if (resume != null) const SizedBox(width: 10),
+                          if (resume?.resuming == true)
+                            Expanded(
+                              child: Text(
+                                MediaMeta.parse(resume!.item.name).title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: AppColors.textTertiary, fontSize: 12),
+                              ),
+                            ),
+                        ],
+                      ),
                     if (data.meta.tmdb != null)
                       TrailerButton(
                         key: ValueKey('trailer-${data.folderId}'),
@@ -193,7 +216,7 @@ class _FolderScreenState extends State<FolderScreen> {
                         padding: const EdgeInsets.only(top: 12),
                         child: OpinionButtons(type: data.meta.tmdb!.type, id: data.meta.tmdb!.id),
                       ),
-                    if (data.isSeries && data.seasons.length > 1) ...[
+                    if (tmdbSeries == null && data.isSeries && data.seasons.length > 1) ...[
                       const SizedBox(height: 18),
                       _SeasonPicker(
                         seasons: data.seasons,
@@ -205,7 +228,18 @@ class _FolderScreenState extends State<FolderScreen> {
                 ),
               ),
               CastRow(cast: data.meta.cast, gutter: gutter),
-              if (data.isSeries) ...[
+              if (tmdbSeries != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(gutter, 22, gutter, 0),
+                  child: SeriesEpisodeList(
+                    key: ValueKey('episodes-$tmdbSeries'),
+                    seriesId: tmdbSeries,
+                    onLoaded: (series) {
+                      if (mounted) setState(() => _series = series);
+                    },
+                  ),
+                )
+              else if (data.isSeries) ...[
                 const SizedBox(height: 10),
                 for (var i = 0; i < episodes.length; i++)
                   _EpisodeRow(
