@@ -6,6 +6,7 @@ import 'package:campfire_mobile/theme/app_theme.dart';
 import 'package:campfire_mobile/utils/fisheye_layout.dart';
 import 'package:campfire_mobile/widgets/explore_detail.dart';
 import 'package:campfire_mobile/widgets/fisheye_wall.dart';
+import 'package:campfire_mobile/widgets/title_play.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -226,5 +227,15 @@ void main() {
     expect(focused?.title, 'Title 0');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('how many episodes show first, for long and short seasons', () {
+    expect(episodesShown(24, -1), 12);
+    expect(episodesShown(24, 15), 18);
+    expect(episodesShown(24, 23), 24);
+    // A season shorter than a dozen: what threw (and greyed out the panel) with clamp().
+    expect(episodesShown(10, -1), 10);
+    expect(episodesShown(10, 4), 10);
+    expect(episodesShown(0, -1), 0);
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../models/play.dart';
@@ -139,6 +140,11 @@ class SourceChoice extends StatelessWidget {
 /// How many episodes show before "Show all".
 const _firstEpisodes = 12;
 
+/// How many of a season's [count] episodes show before "Show all": the first dozen, or far enough
+/// to show the one the viewer is in ([resumeAt], -1 when not this season) and two after it. Not
+/// clamp(), whose lower bound would be above its upper one for a shorter season, which throws.
+int episodesShown(int count, int resumeAt) => min(max(_firstEpisodes, resumeAt + 3), count);
+
 /// A series' episodes, a season at a time, opened on the one the viewer is in, laid out as on the
 /// big streaming services (web components/explore/EpisodeList.tsx): a season picker beside the
 /// heading, then each episode's number, still, name, length and what happens. Choosing one opens
@@ -227,7 +233,7 @@ class _SeriesEpisodeListState extends State<SeriesEpisodeList> {
     }
     final resumeAt =
         data.resume.season == data.season ? data.episodes.indexWhere((e) => e.number == data.resume.episode) : -1;
-    final limit = _all ? data.episodes.length : (resumeAt + 3).clamp(_firstEpisodes, data.episodes.length);
+    final limit = _all ? data.episodes.length : episodesShown(data.episodes.length, resumeAt);
     final current = data.seasons.where((s) => s.number == data.season).firstOrNull;
     final count = data.episodes.length;
 
