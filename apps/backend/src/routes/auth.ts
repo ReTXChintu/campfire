@@ -8,12 +8,14 @@ import {
   getUserByEmail,
   getUserById,
   setLanguagePrefs,
+  setTaste,
   resetPassword,
   verifyPassword,
 } from "../lib/users";
 import { requireAuth } from "../middleware/auth";
 import { isAdminEmail } from "../lib/admin";
 import { parseLanguagePrefs } from "../lib/mediaTracks";
+import { parseTaste } from "../lib/taste";
 
 const router = Router();
 
@@ -107,7 +109,19 @@ router.get("/me", requireAuth, async (req, res) => {
     isAdmin: isAdminEmail(user.email),
     // Audio/subtitle languages to start every title in (null: never set).
     languages: user.languages ?? null,
+    // Genres, languages and services they picked (null: never asked, so the apps ask).
+    taste: user.taste ?? null,
   });
+});
+
+/** Saves the viewer's taste (lib/taste.ts). Skipping the question saves empty lists. */
+router.put("/me/taste", requireAuth, async (req, res) => {
+  const taste = parseTaste(req.body);
+  if (typeof taste === "string") {
+    res.status(400).json({ error: taste });
+    return;
+  }
+  res.json({ taste: await setTaste(req.authUser!.userId, taste) });
 });
 
 /** Saves (or, with `null`, clears) the viewer's language preferences. */

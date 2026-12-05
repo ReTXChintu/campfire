@@ -19,6 +19,7 @@ import {
 } from "../lib/explore";
 import { supportsWall } from "../lib/fisheye";
 import { PAGE_X } from "../lib/layout";
+import { useAuth } from "../lib/auth";
 
 const KINDS: { value: ExploreKind; label: string }[] = [
   { value: "all", label: "All" },
@@ -328,14 +329,14 @@ export default function ExplorePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const kind = (["movie", "tv"].includes(params.get("kind") ?? "") ? params.get("kind") : "all") as ExploreKind;
+  // The viewer's own services (their taste) until they pick here; "none" is picking none.
+  const mine = useAuth().user?.taste?.services;
   const services = useMemo(
     () =>
-      (params.get("services") ?? "")
-        .split(",")
-        .map(Number)
+      (params.has("services") ? (params.get("services") ?? "").split(",").map(Number) : (mine ?? []))
         .filter((n) => Number.isInteger(n) && n > 0)
         .slice(0, MAX_SERVICES),
-    [params],
+    [params, mine],
   );
   const libOnly = params.get("lib") === "1";
   const opened = parseTitleParam(params.get("title"));
@@ -386,7 +387,7 @@ export default function ExplorePage() {
 
   const toggleService = (id: number) => {
     const next = services.includes(id) ? services.filter((s) => s !== id) : [...services, id];
-    update({ services: next.length ? next.join(",") : null });
+    update({ services: next.length ? next.join(",") : "none" });
   };
   const setKind = (k: ExploreKind) => update({ kind: k === "all" ? null : k });
   const toggleLib = () => update({ lib: libOnly ? null : "1" });

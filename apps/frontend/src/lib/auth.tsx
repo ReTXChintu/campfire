@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, getToken, setToken, clearToken, SIGNED_OUT_EVENT } from "./api";
-import type { LanguagePrefs } from "./types";
+import type { LanguagePrefs, Taste } from "./types";
 
 type Me = {
   userId: string;
@@ -14,6 +14,8 @@ type Me = {
   isAdmin: boolean;
   /** The languages every title starts in; null when never set, absent from an older backend. */
   languages?: LanguagePrefs | null;
+  /** Genres, languages and services they picked; null when never asked, absent from an older backend. */
+  taste?: Taste | null;
 };
 
 type AuthContextValue = {

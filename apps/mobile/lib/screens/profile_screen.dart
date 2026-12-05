@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config.dart';
+import '../models/browse.dart';
 import '../models/tracks.dart';
 import '../platform_info.dart';
 import '../services/api_client.dart';
@@ -14,6 +15,7 @@ import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/join_party_action.dart';
+import '../widgets/taste_sheet.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/ui_kit.dart';
 
@@ -173,6 +175,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 subtitle: 'Enter a code someone shared with you',
                 onTap: () => promptJoinWatchParty(context),
               ),
+              // Only a backend that asks for a taste has one to edit.
+              if (user != null && (user.taste != null || user.needsTaste)) ...[
+                const _GroupLabel('Your taste'),
+                SettingsRow(
+                  icon: Icons.tune,
+                  title: 'Genres, languages and services',
+                  subtitle: (user.taste ?? Taste.none).summary(),
+                  onTap: () => showTasteSheet(context),
+                ),
+              ],
               if (user != null && user.supportsLanguages) ...[
                 const _GroupLabel('Languages'),
                 LanguageSettingsSection(

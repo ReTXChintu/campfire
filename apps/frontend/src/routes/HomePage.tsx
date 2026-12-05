@@ -11,6 +11,7 @@ import Rail, { RailItem } from "../components/Rail";
 import ForYouRails from "../components/ForYouRails";
 import VideoCard from "../components/VideoCard";
 import FolderCard from "../components/FolderCard";
+import { TasteWelcome } from "../components/TastePicker";
 import RequestModal from "../components/requests/RequestModal";
 import { CardSkeletonRail, EmptyState, ErrorCard, Skeleton } from "../components/ui/States";
 import { genreShelves, sortItems } from "../lib/discovery";
@@ -105,6 +106,7 @@ export default function HomePage() {
         />
         <RequestModal open={requestOpen} onClose={() => setRequestOpen(false)} />
         {detail}
+        <TasteWelcome />
       </>
     );
   }
@@ -204,6 +206,7 @@ export default function HomePage() {
 
       <RequestModal open={requestOpen} onClose={() => setRequestOpen(false)} />
       {detail}
+      <TasteWelcome />
     </main>
   );
 }

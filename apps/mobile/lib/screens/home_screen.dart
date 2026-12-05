@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/catalog.dart';
 import '../models/discovery.dart';
 import '../models/feed.dart';
+import '../services/auth_service.dart';
 import '../services/library_store.dart';
 import '../services/opinion_store.dart';
 import '../services/title_service.dart';
@@ -18,6 +19,7 @@ import '../widgets/join_party_action.dart';
 import '../widgets/media_card.dart';
 import '../widgets/request_sheet.dart';
 import '../widgets/spotlight_carousel.dart';
+import '../widgets/taste_sheet.dart';
 import '../widgets/ui_kit.dart';
 import '../widgets/update_banner.dart';
 
@@ -85,6 +87,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   _Feed get _feed => _feeds.putIfAbsent(_kind, _Feed.new);
 
+  AuthService? _auth;
+
+  /// The taste the feed was loaded for (its saved time); a new one reorders Home.
+  String? _tasteAt;
+
   @override
   void initState() {
     super.initState();
@@ -93,14 +100,30 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       context.read<LibraryStore>().ensureLoaded();
       context.read<OpinionStore>().ensureLoaded();
+      final auth = _auth = context.read<AuthService>();
+      _tasteAt = auth.user?.taste?.at;
+      auth.addListener(_onAuth);
+      // Asked once: the viewer's taste (widgets/taste_sheet.dart).
+      if (auth.user?.needsTaste ?? false) showTasteSheet(context, welcome: true);
     });
     _load(_kind);
   }
 
   @override
   void dispose() {
+    _auth?.removeListener(_onAuth);
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// A new taste: Home's sections in its order, and For you from it.
+  void _onAuth() {
+    final at = _auth?.user?.taste?.at;
+    if (!mounted || at == _tasteAt) return;
+    _tasteAt = at;
+    setState(_feeds.clear);
+    _load(_kind);
+    context.read<OpinionStore>().loadForYou(force: true);
   }
 
   /// The next page of [kind]'s feed; its first when nothing is loaded yet.

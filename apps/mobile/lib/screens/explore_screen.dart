@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:provider/provider.dart';
 import '../models/explore.dart';
 import '../models/media_request.dart';
+import '../services/auth_service.dart';
 import '../services/explore_service.dart';
 import '../services/requests_service.dart';
 import '../theme/app_theme.dart';
@@ -41,6 +43,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
   @override
   void initState() {
     super.initState();
+    // Starts filtered to the viewer's own services (their taste), as on the web.
+    _services.addAll((context.read<AuthService>().user?.taste?.services ?? const <int>[]).take(_maxServices));
     _load();
   }
 

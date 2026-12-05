@@ -37,6 +37,20 @@ export const MOODS: BrowseLink[] = [
   { id: "coming", label: "Coming soon" },
 ];
 
+/** The languages a viewer can say they watch in (backend lib/taste.ts): Home's language sections,
+ * and English, which has none of its own. */
+export const TASTE_LANGUAGES: BrowseLink[] = [{ id: "english", label: "English" }, ...LANGUAGES];
+
+/** The streaming services a viewer can say they have: Explore's six (backend EXPLORE_SERVICES). */
+export const SERVICES: { id: number; label: string }[] = [
+  { id: 8, label: "Netflix" },
+  { id: 119, label: "Prime Video" },
+  { id: 2336, label: "JioHotstar" },
+  { id: 350, label: "Apple TV" },
+  { id: 232, label: "Zee5" },
+  { id: 237, label: "Sony Liv" },
+];
+
 const RECENT_KEY = "campfire.recentSearches";
 const RECENT_MAX = 8;
 

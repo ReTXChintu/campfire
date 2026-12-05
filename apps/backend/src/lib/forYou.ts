@@ -1,9 +1,11 @@
 import { env } from "../config/env";
 import { listPublishedFoldersByParent } from "./catalogFolders";
 import { listPublishedVideosByParent } from "./catalogVideos";
-import { tmdbTitleFacts, tmdbRecommendations, type ExploreItem } from "./explore";
+import { buildRow, discover, genreNames, tmdbTitleFacts, tmdbRecommendations, type ExploreItem } from "./explore";
 import { titleKey, viewerTitles, type TitleType } from "./opinions";
 import type { CatalogArtwork } from "./artwork";
+import { hasTaste, tasteFilters, TASTE_GENRES, type Taste } from "./taste";
+import { getUserById } from "./users";
 
 /**
  * "For you": what to watch next, from what the viewer has liked, disliked and watched
@@ -12,6 +14,10 @@ import type { CatalogArtwork } from "./artwork";
  * Every title the viewer has an opinion on counts for its genres and lead actors: a like for most, a
  * dislike against. A candidate is scored by how its own compare, plus TMDb's "people who liked this
  * also liked" from the viewer's favourites. Anything already seen, rated or under way is left out.
+ *
+ * The genres a viewer picked (lib/taste.ts) count as liked ones from the first day, and until there
+ * are favourites to go on, TMDb's popular titles of their genres and languages stand in for "also
+ * liked".
  */
 
 const LIKE = 3;
@@ -23,12 +29,16 @@ const MAX_OUTSIDE_FACTS = 24;
 const MAX_SEEDS = 6;
 const LIST_SIZE = 18;
 const LEADS = 6;
+/** A picked genre counts like this many likes of a title of it. */
+const PICKED = 2;
+/** Fewer favourites than this, and the viewer's taste brings in its own candidates. */
+const FEW_SEEDS = 3;
 
 type Facts = { title: string; genres: string[]; cast: string[] };
 type Signal = { key: string; type: TitleType; id: string; weight: number; at: Date };
 
 export type ForYou = {
-  /** False until the viewer has liked or watched something. */
+  /** False until the viewer has liked, watched or picked something. */
   ready: boolean;
   library: { kind: "folder" | "video"; id: string; reason: string | null }[];
   explore: (ExploreItem & { reason: string | null })[];
@@ -77,8 +87,11 @@ async function viewerSignals(userId: string) {
 }
 
 export async function forYou(userId: string): Promise<ForYou> {
-  const { signals, settled, played } = await viewerSignals(userId);
-  if (!signals.some((s) => s.weight > 0)) return { ready: false, library: [], explore: [] };
+  const [{ signals, settled, played }, user] = await Promise.all([viewerSignals(userId), getUserById(userId)]);
+  const taste = hasTaste(user?.taste) ? user.taste : null;
+  if (!signals.some((s) => s.weight > 0) && !taste?.genres.length && !taste?.languages.length) {
+    return { ready: false, library: [], explore: [] };
+  }
 
   const [folders, videos] = await Promise.all([
     listPublishedFoldersByParent(env.driveRootFolderId),
@@ -99,12 +112,13 @@ export async function forYou(userId: string): Promise<ForYou> {
     }),
   );
   const known = signals.flatMap((s) => (facts.has(s.key) ? [{ ...s, facts: facts.get(s.key)! }] : []));
-  const genreTaste = affinities(known.map((s) => ({ values: s.facts.genres, weight: s.weight })));
+  const picked = (taste?.genres ?? []).map((g) => ({ values: TASTE_GENRES[g].names, weight: PICKED }));
+  const genreTaste = affinities([...known.map((s) => ({ values: s.facts.genres, weight: s.weight })), ...picked]);
   const castTaste = affinities(known.map((s) => ({ values: s.facts.cast, weight: s.weight })));
 
   // ---- "People who liked this also liked" ----
   const seeds = signals.filter((s) => s.weight >= WATCHED).slice(0, MAX_SEEDS);
-  const recommended = new Map<string, { item: Omit<ExploreItem, "inLibrary">; score: number; because: string }>();
+  const recommended = new Map<string, { item: Omit<ExploreItem, "inLibrary">; score: number; because: string | null }>();
   const lists = await Promise.all(seeds.map((s) => tmdbRecommendations(s.type, s.id)));
   for (const [i, seed] of seeds.entries()) {
     const title = facts.get(seed.key)?.title;
@@ -115,6 +129,14 @@ export async function forYou(userId: string): Promise<ForYou> {
       const before = recommended.get(key);
       if (before) before.score += seed.weight / LIKE;
       else recommended.set(key, { item, score: seed.weight / LIKE, because });
+    }
+  }
+
+  // Few favourites yet: popular titles of the viewer's genres and languages, at a lower weight.
+  if (taste && seeds.length < FEW_SEEDS) {
+    for (const item of await tasteCandidates(taste)) {
+      const key = titleKey(item.tmdbType, item.tmdbId);
+      if (!recommended.has(key)) recommended.set(key, { item, score: 0.5, because: null });
     }
   }
 
@@ -153,4 +175,14 @@ export async function forYou(userId: string): Promise<ForYou> {
   ).map(({ item, reason }) => ({ ...item, inLibrary: null, reason }));
 
   return { ready: true, library, explore };
+}
+
+/** Popular titles of a taste's genres and languages, films and series alike (cached TMDb lists). */
+async function tasteCandidates(taste: Taste): Promise<Omit<ExploreItem, "inLibrary">[]> {
+  const sources = (["movie", "tv"] as const).flatMap((type) => {
+    const filters = tasteFilters(taste, type);
+    return filters ? [discover(type, { ...filters, sort_by: "popularity.desc", "vote_count.gte": type === "movie" ? "100" : "40" })] : [];
+  });
+  if (sources.length === 0) return [];
+  return buildRow({ id: "taste", title: "", sources }, await genreNames());
 }

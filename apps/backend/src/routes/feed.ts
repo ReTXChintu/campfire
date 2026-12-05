@@ -3,6 +3,7 @@ import { requireAuth } from "../middleware/auth";
 import { parseExploreKind } from "../lib/explore";
 import { feedPage, feedSection } from "../lib/feed";
 import { isTmdbSearchAvailable } from "../lib/tmdbSearch";
+import { getUserById } from "../lib/users";
 
 /**
  * Home's feed (lib/feed.ts).
@@ -28,7 +29,9 @@ router.get("/", requireAuth, (req, res, next) => {
     res.status(400).json({ error: "Bad page" });
     return;
   }
-  feedPage(parseExploreKind(req.query.kind), page)
+  // In the viewer's own order when they've picked a taste (lib/taste.ts).
+  getUserById(req.authUser!.userId)
+    .then((user) => feedPage(parseExploreKind(req.query.kind), page, user?.taste))
     .then((feed) => (feed ? res.json({ available: true, ...feed }) : res.status(502).json({ error: NOT_ANSWERING })))
     .catch(next);
 });

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../models/browse.dart';
 import '../models/tracks.dart';
 import 'api_client.dart';
 import 'token_store.dart';
@@ -18,6 +19,13 @@ class CurrentUser {
   /// settings that can't be saved.
   final bool supportsLanguages;
 
+  /// The genres, languages and services they picked (models/browse.dart). Null when never asked.
+  final Taste? taste;
+
+  /// The backend asks for a taste (`taste` is in `/auth/me`, even as null) and this viewer hasn't
+  /// answered yet: Home asks once.
+  final bool needsTaste;
+
   const CurrentUser({
     required this.userId,
     required this.email,
@@ -26,6 +34,8 @@ class CurrentUser {
     this.isAdmin = false,
     this.languages,
     this.supportsLanguages = false,
+    this.taste,
+    this.needsTaste = false,
   });
 
   CurrentUser withLanguages(LanguagePrefs? languages) => CurrentUser(
@@ -36,6 +46,19 @@ class CurrentUser {
     isAdmin: isAdmin,
     languages: languages,
     supportsLanguages: true,
+    taste: taste,
+    needsTaste: needsTaste,
+  );
+
+  CurrentUser withTaste(Taste? taste) => CurrentUser(
+    userId: userId,
+    email: email,
+    name: name,
+    avatarUrl: avatarUrl,
+    isAdmin: isAdmin,
+    languages: languages,
+    supportsLanguages: supportsLanguages,
+    taste: taste,
   );
 
   factory CurrentUser.fromJson(Map<String, dynamic> json) => CurrentUser(
@@ -46,6 +69,8 @@ class CurrentUser {
     isAdmin: json['isAdmin'] as bool? ?? false,
     languages: LanguagePrefs.tryParse(json['languages']),
     supportsLanguages: json.containsKey('languages'),
+    taste: Taste.tryParse(json['taste']),
+    needsTaste: json.containsKey('taste') && json['taste'] == null,
   );
 }
 
@@ -132,6 +157,16 @@ class AuthService extends ChangeNotifier {
     final current = user;
     if (current != null) {
       user = current.withLanguages(LanguagePrefs.tryParse(data['languages']));
+      notifyListeners();
+    }
+  }
+
+  /// Saves the viewer's taste; [Taste.none] is "asked, nothing picked", so it isn't asked again.
+  Future<void> saveTaste(Taste taste) async {
+    final data = await ApiClient.put('/auth/me/taste', taste.toJson()) as Map<String, dynamic>;
+    final current = user;
+    if (current != null) {
+      user = current.withTaste(Taste.tryParse(data['taste']) ?? taste);
       notifyListeners();
     }
   }

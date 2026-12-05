@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { isAdminEmail } from "./admin";
 import { getDb } from "./mongodb";
 import type { LanguagePrefs } from "./mediaTracks";
+import type { Taste } from "./taste";
 
 export type UserDoc = {
   _id: string; // email, lowercased — the only user identity now that Google login is gone
@@ -11,6 +12,8 @@ export type UserDoc = {
   avatarUrl: string | null;
   // The audio/subtitle languages this viewer wants every title to start in (lib/mediaTracks.ts).
   languages?: LanguagePrefs | null;
+  // Genres, languages and services they picked (lib/taste.ts); absent until they've been asked.
+  taste?: Taste | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -113,4 +116,12 @@ export async function resetPassword(email: string, newPassword: string): Promise
 export async function setLanguagePrefs(userId: string, languages: LanguagePrefs | null): Promise<void> {
   const col = await collection();
   await col.updateOne({ _id: userId }, { $set: { languages, updatedAt: new Date() } });
+}
+
+/** Saves the viewer's taste; empty lists are a real answer ("asked, nothing picked"). */
+export async function setTaste(userId: string, taste: Omit<Taste, "at">): Promise<Taste> {
+  const saved: Taste = { ...taste, at: new Date() };
+  const col = await collection();
+  await col.updateOne({ _id: userId }, { $set: { taste: saved, updatedAt: new Date() } });
+  return saved;
 }

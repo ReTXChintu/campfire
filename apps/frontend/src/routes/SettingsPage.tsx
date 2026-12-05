@@ -6,7 +6,9 @@ import { ApiError, apiGet, apiPut } from "../lib/api";
 import PasswordField from "../components/ui/PasswordField";
 import { PAGE_X } from "../lib/layout";
 import { useLanguageOptions } from "../hooks/useCatalog";
-import type { LanguagePrefs } from "../lib/types";
+import type { LanguagePrefs, Taste } from "../lib/types";
+import TastePicker from "../components/TastePicker";
+import { NO_TASTE, useSaveTaste, type TasteChoice } from "../lib/taste";
 
 type AppVersionInfo = { version: string; androidDownloadUrl: string; windowsDownloadUrl: string };
 
@@ -257,6 +259,46 @@ function LanguagesPanel({ initial }: { initial: LanguagePrefs | null }) {
 
 /** Everything that used to be crammed into the avatar popup: the account, the password, the TV
  * pairing flow, the app builds and sign out. */
+/** The genres, languages and services Home, For you and Explore follow (backend lib/taste.ts). */
+function TastePanel({ initial }: { initial: Taste | null }) {
+  const start: TasteChoice = initial
+    ? { genres: initial.genres, languages: initial.languages, services: initial.services }
+    : NO_TASTE;
+  const [choice, setChoice] = useState<TasteChoice>(start);
+  const save = useSaveTaste();
+  const changed = JSON.stringify(choice) !== JSON.stringify(start);
+  return (
+    <Panel
+      title="Your taste"
+      description="Home puts these first, For you starts from them, and Explore starts filtered to your services."
+    >
+      <TastePicker
+        value={choice}
+        onChange={(next) => {
+          setChoice(next);
+          save.reset();
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={!changed || save.isPending}
+          onClick={() => save.mutate(choice)}
+          className="min-h-11 w-fit rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+        >
+          {save.isPending ? "Saving…" : "Save"}
+        </button>
+        {save.isSuccess && <span className="text-sm text-live">Saved.</span>}
+        {save.isError && (
+          <span role="alert" className="text-sm text-danger">
+            That didn't save. Try again.
+          </span>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 export default function SettingsPage() {
   const { user, isAdmin, resetPassword, logout } = useAuth();
   const navigate = useNavigate();
@@ -387,6 +429,8 @@ export default function SettingsPage() {
             </form>
           </Panel>
         )}
+
+        <TastePanel key={user.taste?.at ?? "none"} initial={user.taste ?? null} />
 
         <LanguagesPanel initial={user.languages ?? null} />
 

@@ -13,6 +13,7 @@
 // --explore takes only the Explore page's shots (rows, filters, a title's where-to-watch panel).
 // --episodes takes only a series panel's episode list (desktop and phone), with one episode's sources open.
 // --search takes only the search panel: before anything is typed (desktop and phone), and with a query.
+// --taste takes only the taste question (desktop, phone), Home after answering it, and its Settings panel.
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -33,6 +34,7 @@ const RENAME = process.argv.includes("--rename");
 const EXPLORE_ONLY = process.argv.includes("--explore");
 const EPISODES_ONLY = process.argv.includes("--episodes");
 const SEARCH_ONLY = process.argv.includes("--search");
+const TASTE_ONLY = process.argv.includes("--taste");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -208,6 +210,23 @@ try {
   await send("Page.navigate", { url: `http://127.0.0.1:${WEB_PORT}/login` });
   await sleep(2000);
   await send("Runtime.evaluate", { expression: `localStorage.setItem("campfire_token", ${JSON.stringify(token)})` });
+  if (TASTE_ONLY) {
+    // The local copy's admin has never been asked, so Home asks.
+    await shot("taste-welcome", 1440, 900, { path: "/" });
+    await shot("taste-welcome-phone", 390, 844, { path: "/" });
+    const pick = `(() => {
+      const press = (label) => [...document.querySelectorAll('[role=dialog] button[aria-pressed]')].find((b) => b.textContent.trim() === label)?.click();
+      ["Thriller", "Sci-fi & fantasy", "Korean", "Hindi", "Netflix", "Prime Video"].forEach(press);
+    })()`;
+    await shot("taste-picked", 1440, 900, { path: "/", then: pick });
+    await send("Runtime.evaluate", { expression: `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === "Done")?.click()` });
+    await sleep(2500);
+    await shot("taste-home", 1440, 900, { path: "/", scrollY: 1700, settle: 14000 });
+    await shot("taste-home-more", 1440, 900, { path: "/", scrollY: 3200, settle: 14000 });
+    await shot("taste-settings", 1440, 900, { path: "/settings", then: `[...document.querySelectorAll("h2")].find((h) => h.textContent === "Your taste")?.scrollIntoView({ block: "start" })` });
+    await shot("taste-explore", 1440, 900, { path: "/explore", settle: 14000 });
+    throw Object.assign(new Error("taste only"), { done: true });
+  }
   if (SEARCH_ONLY) {
     await send("Runtime.evaluate", {
       expression: `localStorage.setItem("campfire.recentSearches", JSON.stringify(["dark", "shah rukh khan", "anime", "interstellar"]))`,

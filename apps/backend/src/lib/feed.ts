@@ -16,6 +16,7 @@ import {
   type TmdbType,
 } from "./explore";
 import { libraryMatches } from "./tmdbSearch";
+import { personalOrder, type Taste } from "./taste";
 
 /**
  * Home's feed: all of TMDb in sections — today's top ten, what's hot, trending and in cinemas, what
@@ -26,6 +27,9 @@ import { libraryMatches } from "./tmdbSearch";
  * The feed is made once a day, by the first viewer to open it that day (India's), and everyone gets
  * that copy until the next. It's kept in Mongo, so a restart doesn't make it again, and the last good
  * copy stands in when TMDb isn't answering. What's in the library is added to it on every read.
+ *
+ * A viewer who picked a taste (lib/taste.ts) sees the same sections in their own order: their pages
+ * are put together from the shared ones, so nothing is made for them alone.
  */
 
 export const SECTIONS_PER_PAGE = 6;
@@ -308,17 +312,38 @@ async function todaysPage(kind: ExploreKind, page: number): Promise<StoredPage |
 // Several viewers opening it at once wait for one copy.
 const making = new Map<string, Promise<StoredPage | null>>();
 
-/** One page of sections, with the hero on the first. Null when TMDb isn't answering and there's no
- * copy of it. A title can be in several sections; the client leaves out repeats, knowing which pages
- * it has shown. */
-export async function feedPage(kind: ExploreKind, page: number) {
+function sharedPage(kind: ExploreKind, page: number): Promise<StoredPage | null> {
   const key = `${kind}:${page}`;
   let copy = making.get(key);
   if (!copy) {
     copy = todaysPage(kind, page).finally(() => making.delete(key));
     making.set(key, copy);
   }
-  const stored = await copy;
+  return copy;
+}
+
+/** A page in a viewer's own section order, from the shared pages its sections are on. */
+async function personalPage(kind: ExploreKind, page: number, order: string[], ids: string[]): Promise<StoredPage | null> {
+  const wanted = order.slice(page * SECTIONS_PER_PAGE, (page + 1) * SECTIONS_PER_PAGE);
+  const from = [...new Set([...(page === 0 ? [0] : []), ...wanted.map((id) => Math.floor(ids.indexOf(id) / SECTIONS_PER_PAGE))])];
+  const shared = new Map(await Promise.all(from.map(async (p) => [p, await sharedPage(kind, p)] as const)));
+  if ([...shared.values()].every((s) => s === null)) return null;
+  const found = new Map([...shared.values()].flatMap((s) => s?.sections ?? []).map((s) => [s.id, s]));
+  return {
+    hero: page === 0 ? (shared.get(0)?.hero ?? []) : [],
+    sections: wanted.flatMap((id) => found.get(id) ?? []),
+    next: (page + 1) * SECTIONS_PER_PAGE < order.length ? page + 1 : null,
+  };
+}
+
+/** One page of sections, with the hero on the first, in the viewer's own order when they have a
+ * taste. Null when TMDb isn't answering and there's no copy of it. A title can be in several
+ * sections; the client leaves out repeats, knowing which pages it has shown. */
+export async function feedPage(kind: ExploreKind, page: number, taste?: Taste | null) {
+  const ids = sections(kind).map((s) => s.id);
+  const order = personalOrder(ids, taste);
+  const mine = order.some((id, i) => id !== ids[i]);
+  const stored = mine ? await personalPage(kind, page, order, ids) : await sharedPage(kind, page);
   if (!stored) return null;
   const [heroItems, ...lists] = await withLibrary([stored.hero, ...stored.sections.map((s) => s.items)]);
   return {
