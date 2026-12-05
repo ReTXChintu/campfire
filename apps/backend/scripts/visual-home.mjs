@@ -12,6 +12,7 @@
 //
 // --explore takes only the Explore page's shots (rows, filters, a title's where-to-watch panel).
 // --episodes takes only a series panel's episode list (desktop and phone), with one episode's sources open.
+// --search takes only the search panel: before anything is typed (desktop and phone), and with a query.
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -31,6 +32,7 @@ const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const RENAME = process.argv.includes("--rename");
 const EXPLORE_ONLY = process.argv.includes("--explore");
 const EPISODES_ONLY = process.argv.includes("--episodes");
+const SEARCH_ONLY = process.argv.includes("--search");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -206,6 +208,29 @@ try {
   await send("Page.navigate", { url: `http://127.0.0.1:${WEB_PORT}/login` });
   await sleep(2000);
   await send("Runtime.evaluate", { expression: `localStorage.setItem("campfire_token", ${JSON.stringify(token)})` });
+  if (SEARCH_ONLY) {
+    await send("Runtime.evaluate", {
+      expression: `localStorage.setItem("campfire.recentSearches", JSON.stringify(["dark", "shah rukh khan", "anime", "interstellar"]))`,
+    });
+    const openSearch = `window.dispatchEvent(new KeyboardEvent("keydown", { key: "/" }))`;
+    const typeQuery = `(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "/" }));
+      setTimeout(() => {
+        const input = document.getElementById("library-search");
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+        set.call(input, "dark");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }, 400);
+    })()`;
+    await shot("search-desktop", 1440, 900, { path: "/", then: openSearch });
+    await shot("search-desktop-more", 1440, 900, {
+      path: "/",
+      then: `${openSearch}; setTimeout(() => document.querySelector('[role=dialog] .overflow-y-auto')?.scrollBy(0, 700), 1500)`,
+    });
+    await shot("search-phone", 390, 844, { path: "/", then: openSearch });
+    await shot("search-query", 1440, 900, { path: "/", then: typeQuery });
+    throw Object.assign(new Error("search only"), { done: true });
+  }
   if (EPISODES_ONLY) {
     // A series' panel at its episode list, then with one episode's sources open.
     const toEpisodes = `document.getElementById("detail-episodes-heading")?.scrollIntoView({ block: "start" })`;

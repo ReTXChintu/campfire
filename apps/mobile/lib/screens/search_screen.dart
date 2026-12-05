@@ -4,19 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/browse.dart';
 import '../models/catalog.dart';
+import '../models/feed.dart';
 import '../models/media_request.dart';
 import '../services/library_store.dart';
 import '../services/requests_service.dart';
+import '../services/title_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/media_meta.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/authed_network_image.dart';
 import '../widgets/explore_detail.dart';
+import '../widgets/feed/for_you_rails.dart';
+import '../widgets/feed/title_cards.dart';
 import '../widgets/request_sheet.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/ui_kit.dart';
 import '../models/discovery.dart';
+import 'home_screen.dart' show sectionRoute;
 
 /// Search — the library first, then all of TMDb.
 ///
@@ -24,7 +30,9 @@ import '../models/discovery.dart';
 /// private library of this size is instant. Below it come TMDb's matches (the requests form's
 /// title search, `GET /api/requests/tmdb-search`), each opening the details panel, so a title the
 /// library hasn't got can still be played from a source or asked for. Recent searches are stored
-/// on-device in SharedPreferences — nothing about them is sent anywhere.
+/// on-device in SharedPreferences — nothing about them is sent anywhere. Before anything is typed it
+/// offers those, ways in by genre, language and mood (Home's own sections), today's top ten, For you
+/// and what's trending (web SearchStart.tsx).
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -50,10 +58,16 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _tmdbLoading = false;
   bool _tmdbFailed = false;
 
+  /// The first page of Home's feed, for the top ten and trending before anything is typed.
+  FeedPage? _feed;
+
   @override
   void initState() {
     super.initState();
     _loadRecent();
+    TitleService.fetchFeed().then((page) {
+      if (mounted) setState(() => _feed = page);
+    }).catchError((Object _) {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<LibraryStore>().ensureLoaded();
     });
@@ -255,7 +269,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
-                hintText: 'Titles, year, quality…',
+                hintText: 'Title, genre or actor',
                 hintStyle: TextStyle(color: AppColors.textTertiary),
                 contentPadding: EdgeInsets.zero,
               ),
@@ -311,42 +325,7 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
 
-    if (query.isEmpty && _filter == _Filter.all) {
-      if (_recent.isEmpty) {
-        return EmptyState(
-          icon: Icons.search,
-          title: 'Search your library',
-          body: 'Everything published is searchable by title, year or quality — '
-              'and if it is not here, you can ask for it.',
-          actionLabel: 'Request a title',
-          onAction: () => _openRequestForm(store),
-        );
-      }
-      return ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 6),
-            child: const Text(
-              'RECENT SEARCHES',
-              style: TextStyle(
-                color: AppColors.textTertiary,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.3,
-              ),
-            ),
-          ),
-          for (final term in _recent)
-            _RecentRow(
-              term: term,
-              gutter: gutter,
-              onTap: () => _run(term),
-              onRemove: () => _forget(term),
-            ),
-        ],
-      );
-    }
+    if (query.isEmpty && _filter == _Filter.all) return _start(store, gutter);
 
     final tmdb = query.length >= 2 ? _tmdbShown : const <TmdbSearchResult>[];
     final asking = query.length >= 2 && _tmdbLoading && _filter != _Filter.inProgress;
@@ -400,6 +379,76 @@ class _SearchScreenState extends State<SearchScreen> {
       ],
     );
   }
+
+  /// Before anything is typed: recent searches, the ways in, the top ten, For you, trending.
+  Widget _start(LibraryStore store, double gutter) {
+    FeedSection? section(String id) =>
+        _feed?.sections.where((s) => s.id == id && s.items.isNotEmpty).firstOrNull;
+    final top = section('top');
+    final trending = section('trending') ?? section('hot');
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 28),
+      children: [
+        if (_recent.isNotEmpty) ...[
+          _heading('RECENT SEARCHES', gutter),
+          for (final term in _recent)
+            _RecentRow(term: term, gutter: gutter, onTap: () => _run(term), onRemove: () => _forget(term)),
+        ],
+        _browse('GENRES', browseGenres, gutter),
+        _browse('LANGUAGES', browseLanguages, gutter),
+        _browse('MOODS', browseMoods, gutter),
+        if (top != null) TitleRail.section(top),
+        ForYouRails(items: store.allItems, progressByFileId: store.progressByFileId),
+        if (trending != null)
+          TitleRail.section(trending, onSeeAll: () => context.push(sectionRoute(trending.id, 'all'))),
+        Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 26, gutter, 0),
+          child: Center(
+            child: TextButton.icon(
+              onPressed: () => _openRequestForm(store),
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: const Text("Can't find it? Request a title"),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _heading(String text, double gutter) => Padding(
+        padding: EdgeInsets.fromLTRB(gutter, 18, gutter, 8),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: AppColors.textTertiary,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.3,
+          ),
+        ),
+      );
+
+  Widget _browse(String title, List<BrowseLink> links, double gutter) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _heading(title, gutter),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final link in links)
+                  CampfireChip(
+                    label: link.label,
+                    selected: false,
+                    onTap: () => context.push(sectionRoute(link.id, 'all')),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
 
   Future<void> _openRequestForm(LibraryStore store, {String? initialTitle}) async {
     final created = await showRequestSheet(

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useLibrary } from "../hooks/useCatalog";
 import { useTmdbSearch } from "../hooks/useRequests";
 import { titleParam } from "../lib/explore";
@@ -10,6 +10,8 @@ import RequestModal from "./requests/RequestModal";
 import { CardSkeletonRail, ErrorCard } from "./ui/States";
 import { formatLabel, playsInBrowser } from "../lib/mediaFormat";
 import { matchItem, reasonLabel, sortItems, type MatchReason } from "../lib/discovery";
+import { forgetSearches, recentSearches, rememberSearch } from "../lib/browse";
+import SearchStart from "./SearchStart";
 
 /**
  * Search over the library and all of TMDb. The library part filters `GET /api/library`'s own folders
@@ -104,6 +106,18 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
   const [requestOpen, setRequestOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data, isLoading, error, refetch, isFetching } = useLibrary();
+  const [recent, setRecent] = useState<string[]>(recentSearches);
+
+  // Anything opened from here leaves the page, and search goes with it.
+  const location = useLocation();
+  const openedAt = useRef(location.key);
+  useEffect(() => {
+    if (!open) {
+      openedAt.current = location.key;
+      return;
+    }
+    if (location.key !== openedAt.current) onClose();
+  }, [open, location.key, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -141,6 +155,12 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
 
   if (!open) return null;
 
+  // A search that led somewhere is worth offering again.
+  const opened = () => {
+    setRecent(rememberSearch(needle));
+    onClose();
+  };
+
   const total = series.length + films.length;
   // What the library's own results already show.
   const shown = new Set([...series, ...films].map(({ item }) => `${item.tmdb?.type}:${item.tmdb?.id}`));
@@ -177,6 +197,9 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") setRecent(rememberSearch(needle));
+            }}
             autoComplete="off"
             placeholder="Search by title, genre or actor"
             className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-text-tertiary"
@@ -198,20 +221,21 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
               onRetry={() => refetch()}
               retrying={isFetching}
             />
+          ) : needle.length === 0 ? (
+            <SearchStart
+              recent={recent}
+              onPickRecent={(q) => {
+                setQuery(q);
+                inputRef.current?.focus();
+              }}
+              onClearRecent={() => {
+                forgetSearches();
+                setRecent([]);
+              }}
+              onRequest={() => setRequestOpen(true)}
+            />
           ) : isLoading ? (
             <CardSkeletonRail count={5} />
-          ) : needle.length === 0 ? (
-            <p className="py-10 text-center text-sm text-text-secondary">
-              Search every film and series, in your library or not. Can't find it?{" "}
-              <button
-                type="button"
-                onClick={() => setRequestOpen(true)}
-                className="font-semibold text-amber underline"
-              >
-                Request a title
-              </button>
-              .
-            </p>
           ) : total === 0 && elsewhere.length === 0 && searching ? (
             <CardSkeletonRail count={5} />
           ) : total === 0 && elsewhere.length === 0 ? (
@@ -239,7 +263,7 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
                   </h2>
                   <div className="grid gap-1">
                     {series.map(({ item, reason }) => (
-                      <ResultRow key={item.id} item={item} reason={reason} onNavigate={onClose} />
+                      <ResultRow key={item.id} item={item} reason={reason} onNavigate={opened} />
                     ))}
                   </div>
                 </section>
@@ -251,7 +275,7 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
                   </h2>
                   <div className="grid gap-1">
                     {films.map(({ item, reason }) => (
-                      <ResultRow key={item.id} item={item} reason={reason} onNavigate={onClose} />
+                      <ResultRow key={item.id} item={item} reason={reason} onNavigate={opened} />
                     ))}
                   </div>
                 </section>
@@ -263,7 +287,7 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
                   </h2>
                   <div className="grid gap-1 lg:grid-cols-2">
                     {elsewhere.map((r) => (
-                      <TmdbRow key={`${r.tmdbType}-${r.tmdbId}`} result={r} onNavigate={onClose} />
+                      <TmdbRow key={`${r.tmdbType}-${r.tmdbId}`} result={r} onNavigate={opened} />
                     ))}
                   </div>
                 </section>
