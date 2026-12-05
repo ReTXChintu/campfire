@@ -162,3 +162,17 @@ body {
     transform: translateY(14px) scale(0.985);
   }
 }
+
+/* The bars beside the song that's playing (components/music/MusicParts.tsx). */
+@keyframes eq {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+[class*="animate-[eq"] {
+  transform-origin: bottom;
+}

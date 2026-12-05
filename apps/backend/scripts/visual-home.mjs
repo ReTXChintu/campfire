@@ -13,6 +13,8 @@
 // --explore takes only the Explore page's shots (rows, filters, a title's where-to-watch panel).
 // --episodes takes only a series panel's episode list (desktop and phone), with one episode's sources open.
 // --search takes only the search panel: before anything is typed (desktop and phone), and with a query.
+// --music takes only Music: its home once the first build is done (desktop, phone), a search, an
+// album, an artist, and the player bar with a song playing.
 // --taste takes only the taste question (desktop, phone), Home after answering it, and its Settings panel.
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
@@ -35,6 +37,7 @@ const EXPLORE_ONLY = process.argv.includes("--explore");
 const EPISODES_ONLY = process.argv.includes("--episodes");
 const SEARCH_ONLY = process.argv.includes("--search");
 const TASTE_ONLY = process.argv.includes("--taste");
+const MUSIC_ONLY = process.argv.includes("--music");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -210,6 +213,28 @@ try {
   await send("Page.navigate", { url: `http://127.0.0.1:${WEB_PORT}/login` });
   await sleep(2000);
   await send("Runtime.evaluate", { expression: `localStorage.setItem("campfire_token", ${JSON.stringify(token)})` });
+  if (MUSIC_ONLY) {
+    // The local copy makes Music's home from scratch, paced for Apple's limit: wait for it.
+    const api = (path) => fetch(`http://127.0.0.1:${API_PORT}${path}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json());
+    for (let i = 0; i < 80; i++) {
+      const home = await api("/api/music");
+      console.log(`  music: ${home.sections.length} section(s)${home.building ? ", building" : ""}`);
+      if (!home.building && home.sections.length > 0) break;
+      await sleep(10_000);
+    }
+    const found = await api("/api/music/search?q=arijit%20singh");
+    await shot("music-home", 1440, 900, { path: "/music" });
+    await shot("music-home-more", 1440, 900, { path: "/music", scrollY: 900 });
+    await shot("music-phone", 390, 844, { path: "/music" });
+    await shot("music-search", 1440, 900, { path: "/music?q=arijit%20singh" });
+    if (found.albums?.[0]) await shot("music-album", 1440, 900, { path: `/music/album/${found.albums[0].id}` });
+    if (found.artists?.[0]) await shot("music-artist", 1440, 900, { path: `/music/artist/${found.artists[0].id}` });
+    await shot("music-playing", 1440, 900, {
+      path: "/music",
+      then: `document.querySelector('main [role=button][aria-label^="Play"]')?.click()`,
+    });
+    throw Object.assign(new Error("music only"), { done: true });
+  }
   if (TASTE_ONLY) {
     // The local copy's admin has never been asked, so Home asks.
     await shot("taste-welcome", 1440, 900, { path: "/" });

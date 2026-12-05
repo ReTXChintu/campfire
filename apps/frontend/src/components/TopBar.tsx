@@ -13,6 +13,7 @@ const DESTINATIONS = [
   { to: "/", label: "Home" },
   { to: "/discover", label: "Library" },
   { to: "/explore", label: "Explore" },
+  { to: "/music", label: "Music" },
   { to: "/requests", label: "Requests" },
 ];
 

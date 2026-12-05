@@ -4,6 +4,8 @@ import TopBar from "./components/TopBar";
 import { ProtectedRoute, AdminRoute } from "./components/ProtectedRoute";
 import { lazyRoute } from "./lib/lazyRoute";
 import { PAGE_X } from "./lib/layout";
+import { MusicPlayerProvider } from "./lib/musicPlayer";
+import PlayerBar from "./components/music/PlayerBar";
 
 // Loaded up front: the pages almost every visit opens first — signing in, the library, browsing,
 // a title's page — plus the 404, which has to render even when a chunk can't be fetched.
@@ -19,6 +21,9 @@ import NotFoundPage from "./routes/NotFoundPage";
 const WatchPage = lazyRoute(() => import("./routes/WatchPage"));
 const RequestsPage = lazyRoute(() => import("./routes/RequestsPage"));
 const ExplorePage = lazyRoute(() => import("./routes/ExplorePage"));
+const MusicPage = lazyRoute(() => import("./routes/MusicPage"));
+const MusicAlbumPage = lazyRoute(() => import("./routes/MusicAlbumPage"));
+const MusicArtistPage = lazyRoute(() => import("./routes/MusicArtistPage"));
 const SettingsPage = lazyRoute(() => import("./routes/SettingsPage"));
 const LinkDevicePage = lazyRoute(() => import("./routes/LinkDevicePage"));
 const PlayPage = lazyRoute(() => import("./routes/PlayPage"));
@@ -46,7 +51,7 @@ function RouteFallback() {
 
 export default function App() {
   return (
-    <>
+    <MusicPlayerProvider>
       <TopBar />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
@@ -116,6 +121,30 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <ExplorePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/music"
+            element={
+              <ProtectedRoute>
+                <MusicPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/music/album/:id"
+            element={
+              <ProtectedRoute>
+                <MusicAlbumPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/music/artist/:id"
+            element={
+              <ProtectedRoute>
+                <MusicArtistPage />
               </ProtectedRoute>
             }
           />
@@ -210,6 +239,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
-    </>
+      <PlayerBar />
+    </MusicPlayerProvider>
   );
 }
