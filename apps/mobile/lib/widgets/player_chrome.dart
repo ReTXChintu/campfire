@@ -65,6 +65,10 @@ class PlayerChrome extends StatelessWidget {
   final ValueChanged<double>? onVolume;
   final VoidCallback? onToggleMute;
 
+  /// The loudest [volume] goes: 200 for the app's own player, 100 for another site's (a web
+  /// page's video can't be made louder than its own level).
+  final double volumeMax;
+
   /// The frame at a given second, floated above the scrub bar while dragging it (and while a mouse
   /// hovers it). Null when the video has no previews: the bar shows the bare time instead.
   final Widget Function(double seconds)? scrubPreview;
@@ -114,6 +118,7 @@ class PlayerChrome extends StatelessWidget {
     this.muted = false,
     this.onVolume,
     this.onToggleMute,
+    this.volumeMax = PlayerVolumeControl.boostMax,
     this.scrubPreview,
     required this.onBack,
     required this.onTogglePlay,
@@ -246,7 +251,13 @@ class PlayerChrome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (volume != null && onVolume != null && onToggleMute != null)
-            PlayerVolumeControl(volume: volume!, muted: muted, onChanged: onVolume!, onToggleMute: onToggleMute!),
+            PlayerVolumeControl(
+              volume: volume!,
+              muted: muted,
+              max: volumeMax,
+              onChanged: onVolume!,
+              onToggleMute: onToggleMute!,
+            ),
           if (hasNext) PlayerIconButton(icon: Icons.skip_next, tooltip: 'Next episode', onTap: onNext),
           if (showPip) PlayerIconButton(icon: Icons.picture_in_picture_alt_outlined, tooltip: 'Picture in picture', onTap: onPip),
           if (showFullscreen)
@@ -329,9 +340,13 @@ class PlayerVolumeControl extends StatelessWidget {
     required this.muted,
     required this.onChanged,
     required this.onToggleMute,
+    this.max = boostMax,
   });
 
-  static const double max = 200;
+  static const double boostMax = 200;
+
+  /// 200 has the boost zone past 100; 100 is a plain slider.
+  final double max;
 
   @override
   Widget build(BuildContext context) {
@@ -365,7 +380,7 @@ class PlayerVolumeControl extends StatelessWidget {
                 min: 0,
                 max: max,
                 // 5% steps from the keyboard, the same as the scroll wheel and arrow keys.
-                divisions: 40,
+                divisions: (max / 5).round(),
                 onChanged: onChanged,
               ),
             ),

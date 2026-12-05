@@ -1124,7 +1124,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
     // mpv allows 130% by default; the boost goes to 200%, as in VLC.
     final platform = _player.platform;
     if (platform is NativePlayer) {
-      await platform.setProperty('volume-max', PlayerVolumeControl.max.round().toString());
+      await platform.setProperty('volume-max', PlayerVolumeControl.boostMax.round().toString());
     }
     var saved = 100.0;
     try {
@@ -1133,7 +1133,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
       // No stored preference (or storage unavailable): start at the file's own level.
     }
     if (!mounted) return;
-    setState(() => _volume = saved.clamp(0, PlayerVolumeControl.max).toDouble());
+    setState(() => _volume = saved.clamp(0, PlayerVolumeControl.boostMax).toDouble());
     await _player.setVolume(_volume);
   }
 
@@ -1146,7 +1146,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
   }
 
   void _setVolume(double next, {bool showHud = true}) {
-    final value = next.clamp(0, PlayerVolumeControl.max).toDouble();
+    final value = next.clamp(0, PlayerVolumeControl.boostMax).toDouble();
     setState(() {
       _volume = value;
       _muted = false;
@@ -1860,7 +1860,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
             child: ClipRRect(
               borderRadius: BorderRadius.circular(2),
               child: LinearProgressIndicator(
-                value: value / PlayerVolumeControl.max,
+                value: value / PlayerVolumeControl.boostMax,
                 minHeight: 4,
                 backgroundColor: Colors.white24,
                 valueColor: AlwaysStoppedAnimation(boosted ? AppColors.amber : Colors.white),

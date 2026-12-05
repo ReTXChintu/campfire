@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection' show UnmodifiableListView;
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
@@ -10,6 +11,8 @@ import '../models/catalog.dart';
 import '../platform_info.dart';
 import '../services/catalog_service.dart';
 import '../theme/app_theme.dart';
+import 'frame_controls.dart';
+import 'ui_kit.dart';
 
 /// Nothing at all after this long means the provider can't be reached from here.
 const _loadTimeout = Duration(seconds: 12);
@@ -23,14 +26,18 @@ String zoryvaUrlAt(String url, double positionSeconds) {
   if (!positionSeconds.isFinite || positionSeconds < 3) return url;
   final parsed = Uri.tryParse(url);
   if (parsed == null || !_isZoryva(parsed.host)) return url;
-  return parsed.replace(queryParameters: {...parsed.queryParameters, 'startAt': '${positionSeconds.floor()}'}).toString();
+  return parsed
+      .replace(queryParameters: {...parsed.queryParameters, 'startAt': '${positionSeconds.floor()}'})
+      .toString();
 }
 
 /// YouTube only reports errors to a page that asks for its API.
 String _withApi(String url) {
   final u = Uri.tryParse(url);
   if (u == null || !_youtubeHost.hasMatch(u.host)) return url;
-  return u.replace(queryParameters: {...u.queryParameters, 'enablejsapi': '1', 'origin': Uri.parse(webBaseUrl).origin}).toString();
+  return u
+      .replace(queryParameters: {...u.queryParameters, 'enablejsapi': '1', 'origin': Uri.parse(webBaseUrl).origin})
+      .toString();
 }
 
 /// A JavaScript literal that is also safe inside an HTML `<script>`.
@@ -41,6 +48,21 @@ String _js(Object? value) => jsonEncode(value).replaceAll('</', r'<\/').replaceA
 /// (the plugin's loadData is NavigateToString, which ignores `baseUrl`), and players such as Zoryva
 /// refuse to be framed by a page that has none (`frame-ancestors *` only matches http(s) pages).
 String get playerHostUrl => '${webBaseUrl.replaceFirst(RegExp(r'/+$'), '')}/player-host.html';
+
+/// The players' own WebView2 set-up on Windows (null elsewhere, or if it can't be made): other
+/// sites' frames in the page's own process. The plugin adds page scripts through the DevTools
+/// protocol on the page alone, and WebView2 otherwise gives a frame from another site its own process,
+/// which such a script never reaches — so Campfire's controls ([frameControlScript]) couldn't get into
+/// an any-player's frame. Every web view in the app is a player, so they all share this one.
+Future<WebViewEnvironment?>? _environment;
+Future<WebViewEnvironment?> playerEnvironment() => _environment ??= Platform.isWindows
+    ? WebViewEnvironment.create(
+        settings: WebViewEnvironmentSettings(
+          additionalBrowserArguments:
+              '--disable-features=IsolateOrigins,site-per-process --disable-site-isolation-trials',
+        ),
+      ).then<WebViewEnvironment?>((environment) => environment, onError: (Object _) => null)
+    : Future.value(null);
 
 /// A frame of this site's own pages must not share its origin (web EmbedPlayer.tsx's safeSandbox).
 /// The server refuses such an address too.
@@ -171,7 +193,8 @@ FrameMessage? readFrameMessage(String host, String raw) {
 
 /// Plays a title in another site's own player (an embed set on the title, or an any-player source)
 /// inside a web view, calling [onFailed] when that says it can't or the site doesn't load. No watch
-/// party, tracks or Campfire controls here; a Zoryva player reports progress, which is saved.
+/// party or tracks; a Zoryva player reports progress, which is saved. An any-player source gets
+/// Campfire's own controls once its video plays ([FrameControls]), the site's a button away.
 class WebPlayer extends StatefulWidget {
   final VideoResponse video;
   final PlayerOption player;
@@ -220,10 +243,26 @@ class _WebPlayerState extends State<WebPlayer> {
   /// Window ids of popups waiting for their throwaway view (see onCreateWindow).
   final List<int> _popups = [];
   FrameProgress? _last;
+
+  InAppWebViewController? _controller;
+
+  /// Windows: see [playerEnvironment]; the view waits for it.
+  WebViewEnvironment? _environment;
+  bool _environmentReady = !Platform.isWindows;
+
+  /// What the frame's video is doing, once [frameControlScript] has found it.
+  FrameVideoState? _frame;
+
+  /// The viewer asked for the site's own controls (its subtitle, audio and source menus).
+  bool _siteControls = false;
+
+  /// What the frame was last told about its controls (hidden while Campfire's are up).
+  bool _ownSent = false;
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
 
-  late final String _url =
-      widget.player.kind == PlayerKind.frame ? zoryvaUrlAt(widget.player.url!, widget.startAt) : widget.player.url!;
+  late final String _url = widget.player.kind == PlayerKind.frame
+      ? zoryvaUrlAt(widget.player.url!, widget.startAt)
+      : widget.player.url!;
   late final String _host = Uri.tryParse(_url)?.host ?? '';
 
   @override
@@ -232,6 +271,16 @@ class _WebPlayerState extends State<WebPlayer> {
     _timeout = Timer(_loadTimeout, () {
       if (!_loaded) _fail();
     });
+    if (!_environmentReady) {
+      playerEnvironment().then((environment) {
+        if (mounted) {
+          setState(() {
+            _environment = environment;
+            _environmentReady = true;
+          });
+        }
+      });
+    }
     // Another site's player turns with the phone, as a video should.
     if (Platform.isAndroid && !isAndroidTv) SystemChrome.setPreferredOrientations(DeviceOrientation.values);
   }
@@ -267,6 +316,51 @@ class _WebPlayerState extends State<WebPlayer> {
     ).catchError((_) {});
   }
 
+  /// Campfire's controls are up: an any-player source whose video has played (so the site's start,
+  /// and its ad, are behind it), unless the viewer is in the site's own menus or fullscreen.
+  bool get _ownControls =>
+      widget.player.kind == PlayerKind.frame && (_frame?.played ?? false) && !_siteControls && !_pageFullscreen;
+
+  void _send(Map<String, Object?> command) {
+    final message = _js({...command, 'campfire': 'cf-cmd'});
+    _controller?.evaluateJavascript(
+      source:
+          "(function(){var f=document.getElementById('f');if(f&&f.contentWindow)f.contentWindow.postMessage($message,'*');})();",
+    );
+  }
+
+  /// Tells the frame to hide its controls, or show them again, when that changes.
+  void _syncOwn() {
+    final own = _ownControls;
+    if (own == _ownSent) return;
+    _ownSent = own;
+    _send({'cmd': 'own', 'on': own});
+  }
+
+  void _onFrameState(FrameVideoState state) {
+    final before = _frame;
+    setState(() => _frame = state);
+    _syncOwn();
+    if (state.duration > 0 && state.played) {
+      _last = FrameProgress(state.paused ? 'pause' : 'timeupdate', state.position, state.duration);
+      _save(force: before != null && before.paused != state.paused);
+    }
+  }
+
+  void _setSiteControls(bool on) {
+    setState(() => _siteControls = on);
+    _syncOwn();
+  }
+
+  Future<void> _pickSource() async {
+    final picked = await showOptionPicker<String>(
+      context: context,
+      title: 'Play from',
+      options: [for (final source in widget.others) PickerOption(value: source.id, label: source.name)],
+    );
+    if (picked != null) _switch(picked);
+  }
+
   void _markLoaded() {
     _loaded = true;
     _timeout?.cancel();
@@ -275,6 +369,19 @@ class _WebPlayerState extends State<WebPlayer> {
   void _onMessage(List<dynamic> args) {
     final payload = args.isEmpty ? null : args.first;
     if (payload is! Map || payload['data'] is! String) return;
+    // Campfire's own script in the frame (the page only passes on what its frame posts).
+    if (widget.player.kind == PlayerKind.frame) {
+      Object? decoded;
+      try {
+        decoded = jsonDecode(payload['data'] as String);
+      } catch (_) {}
+      final state = FrameVideoState.tryParse(decoded);
+      if (state != null) {
+        _markLoaded();
+        _onFrameState(state);
+        return;
+      }
+    }
     final origin = Uri.tryParse(payload['origin'] as String? ?? '');
     // Only what the player's own site says counts.
     if (origin == null || origin.host != _host) return;
@@ -314,76 +421,94 @@ class _WebPlayerState extends State<WebPlayer> {
 
     // See playerHostUrl: Windows needs a page with a real address around the player.
     final hosted = Platform.isWindows;
-    final view = InAppWebView(
-      initialUrlRequest: hosted ? URLRequest(url: WebUri(playerHostUrl)) : null,
-      initialData: hosted
-          ? null
-          : InAppWebViewInitialData(
-              data: playerPage(_url, widget.player.frame),
-              baseUrl: WebUri(webBaseUrl),
-              mimeType: 'text/html',
-              encoding: 'utf-8',
+    final view = !_environmentReady
+        ? const SizedBox.expand()
+        : InAppWebView(
+            webViewEnvironment: _environment,
+            initialUrlRequest: hosted ? URLRequest(url: WebUri(playerHostUrl)) : null,
+            initialData: hosted
+                ? null
+                : InAppWebViewInitialData(
+                    data: playerPage(_url, widget.player.frame),
+                    baseUrl: WebUri(webBaseUrl),
+                    mimeType: 'text/html',
+                    encoding: 'utf-8',
+                  ),
+            onLoadStop: hosted
+                ? (controller, url) {
+                    if (url?.toString() != playerHostUrl) return;
+                    controller.evaluateJavascript(source: playerScript(_url, widget.player.frame));
+                  }
+                : null,
+            // Runs in the player's frame too (not only this page), for Campfire's controls.
+            initialUserScripts: widget.player.kind == PlayerKind.frame
+                ? UnmodifiableListView([
+                    UserScript(
+                      source: frameControlScript,
+                      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                      forMainFrameOnly: false,
+                    ),
+                  ])
+                : null,
+            initialSettings: InAppWebViewSettings(
+              javaScriptEnabled: true,
+              mediaPlaybackRequiresUserGesture: false,
+              allowsInlineMediaPlayback: true,
+              supportMultipleWindows: false,
+              javaScriptCanOpenWindowsAutomatically: false,
+              useShouldOverrideUrlLoading: true,
+              transparentBackground: true,
+              supportZoom: false,
             ),
-      onLoadStop: hosted
-          ? (controller, url) {
-              if (url?.toString() != playerHostUrl) return;
-              controller.evaluateJavascript(source: playerScript(_url, widget.player.frame));
-            }
-          : null,
-      initialSettings: InAppWebViewSettings(
-        javaScriptEnabled: true,
-        mediaPlaybackRequiresUserGesture: false,
-        allowsInlineMediaPlayback: true,
-        supportMultipleWindows: false,
-        javaScriptCanOpenWindowsAutomatically: false,
-        useShouldOverrideUrlLoading: true,
-        transparentBackground: true,
-        supportZoom: false,
-      ),
-      onWebViewCreated: (controller) {
-        controller.addJavaScriptHandler(handlerName: 'message', callback: _onMessage);
-        controller.addJavaScriptHandler(handlerName: 'loaded', callback: (_) => _markLoaded());
-        controller.addJavaScriptHandler(handlerName: 'failed', callback: (_) => _fail());
-      },
-      // The page itself never goes anywhere else: what a player's frame does stays in the frame.
-      shouldOverrideUrlLoading: (controller, action) async {
-        if (!action.isForMainFrame) return NavigationActionPolicy.ALLOW;
-        final scheme = action.request.url?.scheme ?? '';
-        final initial = action.request.url?.toString().startsWith(webBaseUrl) ?? false;
-        return scheme == 'about' || scheme == 'data' || initial ? NavigationActionPolicy.ALLOW : NavigationActionPolicy.CANCEL;
-      },
-      // Popups (a player's ads, its "open the full site") never open here, as on Android, where
-      // supportMultipleWindows is off and this isn't asked. Windows asks for every window.open and
-      // needs a real answer: an unclaimed one is loaded into this view instead (the plugin's loadUrl
-      // fallback — Zoryva's first move, a test window.open(""), replaced the whole player with
-      // about:blank), and a claimed one holds the page's window.open until a view with its window id
-      // exists (which froze the player). So it gets a hidden throwaway view, closed straight away.
-      onCreateWindow: (controller, request) async {
-        if (!Platform.isWindows) return false;
-        setState(() => _popups.add(request.windowId));
-        return true;
-      },
-      // The player's own fullscreen button: WebView2 only says the page wants it, so on Windows the
-      // window goes fullscreen with it and Campfire's bar steps aside; leaving (its button, Esc)
-      // brings both back.
-      onEnterFullscreen: Platform.isWindows
-          ? (controller) {
-              setState(() => _pageFullscreen = true);
-              _setFullscreen(true);
-            }
-          : null,
-      onExitFullscreen: Platform.isWindows
-          ? (controller) {
-              setState(() => _pageFullscreen = false);
-              _setFullscreen(false);
-            }
-          : null,
-      onPermissionRequest: (controller, request) async =>
-          PermissionResponse(resources: request.resources, action: PermissionResponseAction.DENY),
-      onReceivedError: (controller, request, error) {
-        if (request.isForMainFrame ?? false) _fail();
-      },
-    );
+            onWebViewCreated: (controller) {
+              _controller = controller;
+              controller.addJavaScriptHandler(handlerName: 'message', callback: _onMessage);
+              controller.addJavaScriptHandler(handlerName: 'loaded', callback: (_) => _markLoaded());
+              controller.addJavaScriptHandler(handlerName: 'failed', callback: (_) => _fail());
+            },
+            // The page itself never goes anywhere else: what a player's frame does stays in the frame.
+            shouldOverrideUrlLoading: (controller, action) async {
+              if (!action.isForMainFrame) return NavigationActionPolicy.ALLOW;
+              final scheme = action.request.url?.scheme ?? '';
+              final initial = action.request.url?.toString().startsWith(webBaseUrl) ?? false;
+              return scheme == 'about' || scheme == 'data' || initial
+                  ? NavigationActionPolicy.ALLOW
+                  : NavigationActionPolicy.CANCEL;
+            },
+            // Popups (a player's ads, its "open the full site") never open here, as on Android, where
+            // supportMultipleWindows is off and this isn't asked. Windows asks for every window.open and
+            // needs a real answer: an unclaimed one is loaded into this view instead (the plugin's loadUrl
+            // fallback — Zoryva's first move, a test window.open(""), replaced the whole player with
+            // about:blank), and a claimed one holds the page's window.open until a view with its window id
+            // exists (which froze the player). So it gets a hidden throwaway view, closed straight away.
+            onCreateWindow: (controller, request) async {
+              if (!Platform.isWindows) return false;
+              setState(() => _popups.add(request.windowId));
+              return true;
+            },
+            // The player's own fullscreen button: WebView2 only says the page wants it, so on Windows the
+            // window goes fullscreen with it and Campfire's bar steps aside; leaving (its button, Esc)
+            // brings both back.
+            onEnterFullscreen: Platform.isWindows
+                ? (controller) {
+                    setState(() => _pageFullscreen = true);
+                    _syncOwn();
+                    _setFullscreen(true);
+                  }
+                : null,
+            onExitFullscreen: Platform.isWindows
+                ? (controller) {
+                    setState(() => _pageFullscreen = false);
+                    _syncOwn();
+                    _setFullscreen(false);
+                  }
+                : null,
+            onPermissionRequest: (controller, request) async =>
+                PermissionResponse(resources: request.resources, action: PermissionResponseAction.DENY),
+            onReceivedError: (controller, request, error) {
+              if (request.isForMainFrame ?? false) _fail();
+            },
+          );
 
     return ColoredBox(
       color: Colors.black,
@@ -394,11 +519,50 @@ class _WebPlayerState extends State<WebPlayer> {
         right: !bare,
         child: Column(
           children: [
-            if (!bare && !_pageFullscreen) _bar(title),
+            if (!bare && !_pageFullscreen && !_ownControls) _bar(title),
             Expanded(
               child: Stack(
                 children: [
                   Positioned.fill(child: view),
+                  if (_ownControls)
+                    Positioned.fill(
+                      child: FrameControls(
+                        state: _frame!,
+                        title: title.isEmpty ? 'Video' : title,
+                        metaLine: 'Playing from ${widget.player.name}',
+                        send: _send,
+                        onSiteControls: () => _setSiteControls(true),
+                        onBack: () {
+                          _save(force: true);
+                          widget.onExit();
+                        },
+                        sourceLabel: widget.others.isEmpty ? null : widget.player.name,
+                        onSources: widget.others.isEmpty ? null : _pickSource,
+                        onNext: widget.onNext == null
+                            ? null
+                            : () {
+                                _save(force: true);
+                                widget.onNext!();
+                              },
+                        fullscreen: _fullscreen,
+                        onFullscreen: Platform.isWindows ? _toggleFullscreen : null,
+                        ticks: [?video.introStart, ?video.introEnd, ?video.outroStart],
+                      ),
+                    ),
+                  // In the site's own menus: the way back to Campfire's controls.
+                  if (_siteControls && !_pageFullscreen && (_frame?.played ?? false))
+                    Positioned(
+                      top: 76, // under the site's own top bar
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: FilledButton.icon(
+                          onPressed: () => _setSiteControls(false),
+                          icon: const Icon(Icons.tune, size: 18),
+                          label: const Text('Back to Campfire controls'),
+                        ),
+                      ),
+                    ),
                   for (final id in _popups)
                     Positioned(
                       key: ValueKey(id),
@@ -420,12 +584,13 @@ class _WebPlayerState extends State<WebPlayer> {
   /// The window a popup asked for (Windows only, see onCreateWindow): created so the page's
   /// window.open gets its answer, scripts off, and removed — which closes it — once it exists.
   Widget _popupSink(int windowId) => InAppWebView(
-        windowId: windowId,
-        initialSettings: InAppWebViewSettings(javaScriptEnabled: false, transparentBackground: true),
-        onWebViewCreated: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _popups.remove(windowId));
-        }),
-      );
+    windowId: windowId,
+    webViewEnvironment: _environment,
+    initialSettings: InAppWebViewSettings(javaScriptEnabled: false, transparentBackground: true),
+    onWebViewCreated: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _popups.remove(windowId));
+    }),
+  );
 
   Widget _bar(String title) {
     final others = widget.others;

@@ -1,5 +1,6 @@
 import 'package:campfire_mobile/models/catalog.dart';
 import 'package:campfire_mobile/models/title_meta.dart';
+import 'package:campfire_mobile/widgets/frame_controls.dart';
 import 'package:campfire_mobile/widgets/web_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -145,5 +146,49 @@ void main() {
   test('Windows builds the player in a page on the web app\'s address', () {
     expect(playerHostUrl, endsWith('/player-host.html'));
     expect(playerHostUrl, isNot(contains('//player-host')));
+  });
+
+  group('Campfire controls over a frame', () {
+    test('reads the state the frame reports', () {
+      final state = FrameVideoState.tryParse({
+        'campfire': 'cf-frame',
+        'type': 'state',
+        't': 61.5,
+        'd': 2664.6,
+        'buffered': 90,
+        'paused': false,
+        'ended': false,
+        'waiting': true,
+        'volume': 0.8,
+        'muted': false,
+        'rate': 1.25,
+        'played': true,
+      })!;
+      expect(state.position, 61.5);
+      expect(state.duration, 2664.6);
+      expect(state.paused, isFalse);
+      expect(state.waiting, isTrue);
+      expect(state.volume, 0.8);
+      expect(state.rate, 1.25);
+      expect(state.played, isTrue);
+    });
+
+    test('ignores anything else a frame posts, and fills gaps safely', () {
+      expect(FrameVideoState.tryParse({'type': 'ZORYVA_PLAYER_EVENT'}), isNull);
+      expect(FrameVideoState.tryParse({'campfire': 'cf-frame', 'type': 'hello'}), isNull);
+      expect(FrameVideoState.tryParse('state'), isNull);
+      final bare = FrameVideoState.tryParse({'campfire': 'cf-frame', 'type': 'state', 'volume': 7, 'rate': 0})!;
+      expect(bare.paused, isTrue);
+      expect(bare.played, isFalse);
+      expect(bare.volume, 1);
+      expect(bare.rate, 1);
+    });
+
+    test("the frame script only runs in the player's own frame and never hides the video", () {
+      expect(frameControlScript, contains('window.parent !== window.top'));
+      expect(frameControlScript, contains('e.source !== window.parent'));
+      expect(frameControlScript, isNot(contains('video{display')));
+      expect(frameControlScript, isNot(contains('vjs-text-track-display')));
+    });
   });
 }
