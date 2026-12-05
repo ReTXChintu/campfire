@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app_router.dart';
 import 'platform_info.dart';
+import 'services/music_player.dart';
 import 'services/auth_service.dart';
 import 'services/library_store.dart';
 import 'services/media_session_service.dart';
@@ -51,6 +52,8 @@ void main() async {
         ChangeNotifierProvider(create: (_) => LibraryStore()),
         // Watched / liked / disliked for every title, read once so any card can look itself up.
         ChangeNotifierProvider(create: (_) => OpinionStore()),
+        // One music player for the whole app, so a song carries on from screen to screen.
+        ChangeNotifierProvider(create: (_) => MusicPlayer()),
       ],
       child: const CampfireApp(),
     ),

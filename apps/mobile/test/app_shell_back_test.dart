@@ -1,7 +1,9 @@
+import 'package:campfire_mobile/services/music_player.dart';
 import 'package:campfire_mobile/widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 /// The Android back button, end to end through Flutter's real system-back path
 /// (`WidgetsBinding.handlePopRoute`, which is what the platform's back event calls): the shell must
@@ -50,7 +52,10 @@ void main() {
     tester.view.physicalSize = const Size(400 * 3, 860 * 3); // a phone: bottom navigation
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    // The shell keeps the music player's bar along the bottom (main.dart provides it).
+    await tester.pumpWidget(
+      ChangeNotifierProvider(create: (_) => MusicPlayer(), child: MaterialApp.router(routerConfig: router)),
+    );
     await tester.pumpAndSettle();
   }
 
