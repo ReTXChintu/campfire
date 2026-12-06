@@ -15,8 +15,11 @@ import 'screens/play_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/requests_screen.dart';
 import 'screens/search_screen.dart';
-import 'screens/music_detail_screens.dart';
-import 'screens/music_screen.dart';
+// Music is switched off until a better source than 30-second previews turns up; its branch is
+// commented out below, with main.dart's MusicPlayer, app_shell.dart's tab and mini player, and
+// watch_screen.dart's pause.
+// import 'screens/music_detail_screens.dart';
+// import 'screens/music_screen.dart';
 import 'screens/section_screen.dart';
 import 'screens/tv_pairing_login_screen.dart';
 import 'screens/watch_screen.dart';
@@ -105,25 +108,26 @@ GoRouter buildRouter(AuthService auth) {
           StatefulShellBranch(
             routes: [GoRoute(path: '/explore', builder: (context, state) => const ExploreScreen())],
           ),
-          // 6 — Music. Albums and artists open inside the tab, so the mini player stays with them.
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/music',
-                builder: (context, state) => const MusicScreen(),
-                routes: [
-                  GoRoute(
-                    path: 'album/:id',
-                    builder: (context, state) => MusicAlbumScreen(albumId: state.pathParameters['id']!),
-                  ),
-                  GoRoute(
-                    path: 'artist/:id',
-                    builder: (context, state) => MusicArtistScreen(artistId: state.pathParameters['id']!),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          // 6 — Music (switched off). Albums and artists open inside the tab, so the mini player
+          // stays with them.
+          // StatefulShellBranch(
+          //   routes: [
+          //     GoRoute(
+          //       path: '/music',
+          //       builder: (context, state) => const MusicScreen(),
+          //       routes: [
+          //         GoRoute(
+          //           path: 'album/:id',
+          //           builder: (context, state) => MusicAlbumScreen(albumId: state.pathParameters['id']!),
+          //         ),
+          //         GoRoute(
+          //           path: 'artist/:id',
+          //           builder: (context, state) => MusicArtistScreen(artistId: state.pathParameters['id']!),
+          //         ),
+          //       ],
+          //     ),
+          //   ],
+          // ),
         ],
       ),
 

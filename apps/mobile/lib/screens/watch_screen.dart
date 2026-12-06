@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+// import 'package:provider/provider.dart'; // Music is switched off (back with the music player).
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import '../models/catalog.dart';
 import '../services/catalog_service.dart';
-import '../services/music_player.dart';
+// import '../services/music_player.dart'; // Music is switched off.
 import '../services/title_service.dart';
 import '../services/watch_events.dart';
 import '../services/watch_party_sync_controller.dart';
@@ -48,8 +48,8 @@ class _WatchScreenState extends State<WatchScreen> {
     super.initState();
     _future = CatalogService.fetchVideo(widget.fileId);
     _partyId = widget.partyId;
-    // A video takes over from the music.
-    context.read<MusicPlayer>().pause();
+    // A video takes over from the music (switched off with Music).
+    // context.read<MusicPlayer>().pause();
     // Read by the player before it opens the stream: in a party, the party says where to start.
     _syncController.initialPartyId = widget.partyId;
   }

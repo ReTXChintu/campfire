@@ -6,7 +6,7 @@ import '../config.dart';
 import '../platform_info.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
-import 'music_parts.dart';
+// import 'music_parts.dart'; // Music is switched off (see app_router.dart).
 import 'tv_focusable.dart';
 
 /// The app shell: **bottom navigation on a phone, a persistent left sidebar on Windows and
@@ -33,7 +33,7 @@ class AppShell extends StatefulWidget {
   static const branchRequests = 3;
   static const branchProfile = 4;
   static const branchExplore = 5;
-  static const branchMusic = 6;
+  // static const branchMusic = 6; // Music is switched off.
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -110,7 +110,9 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     // The song playing stays along the bottom of every destination (widgets/music_parts.dart).
-    final body = Column(children: [Expanded(child: _shell), const MiniPlayer()]);
+    // Music is switched off: put the mini player back with it.
+    // final body = Column(children: [Expanded(child: _shell), const MiniPlayer()]);
+    final Widget body = _shell;
 
     final Widget scaffold;
     if (AppLayout.usesSidebar(width)) {
@@ -164,7 +166,7 @@ class _BottomNav extends StatelessWidget {
       _NavEntry('Search', Icons.search_outlined, Icons.search, AppShell.branchSearch),
       _NavEntry('Discover', Icons.explore_outlined, Icons.explore, AppShell.branchDiscover),
       _NavEntry('Explore', Icons.travel_explore_outlined, Icons.travel_explore, AppShell.branchExplore),
-      _NavEntry('Music', Icons.music_note_outlined, Icons.music_note, AppShell.branchMusic),
+      // _NavEntry('Music', Icons.music_note_outlined, Icons.music_note, AppShell.branchMusic),
       _NavEntry('Requests', Icons.auto_awesome_outlined, Icons.auto_awesome, AppShell.branchRequests),
       _NavEntry('Profile', Icons.person_outline, Icons.person, AppShell.branchProfile),
     ];
@@ -328,12 +330,12 @@ class _Sidebar extends StatelessWidget {
                     selected: currentBranch == AppShell.branchExplore,
                     onTap: () => onSelectBranch(AppShell.branchExplore),
                   ),
-                  SidebarItem(
-                    label: 'Music',
-                    icon: Icons.music_note_outlined,
-                    selected: currentBranch == AppShell.branchMusic,
-                    onTap: () => onSelectBranch(AppShell.branchMusic),
-                  ),
+                  // SidebarItem(
+                  //   label: 'Music',
+                  //   icon: Icons.music_note_outlined,
+                  //   selected: currentBranch == AppShell.branchMusic,
+                  //   onTap: () => onSelectBranch(AppShell.branchMusic),
+                  // ),
                   SidebarItem(
                     label: 'Requests',
                     icon: Icons.auto_awesome_outlined,

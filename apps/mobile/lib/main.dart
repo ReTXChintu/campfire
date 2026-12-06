@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app_router.dart';
 import 'platform_info.dart';
-import 'services/music_player.dart';
+// import 'services/music_player.dart'; // Music is switched off (see app_router.dart).
 import 'services/auth_service.dart';
 import 'services/library_store.dart';
 import 'services/media_session_service.dart';
@@ -53,7 +53,8 @@ void main() async {
         // Watched / liked / disliked for every title, read once so any card can look itself up.
         ChangeNotifierProvider(create: (_) => OpinionStore()),
         // One music player for the whole app, so a song carries on from screen to screen.
-        ChangeNotifierProvider(create: (_) => MusicPlayer()),
+        // Music is switched off: put this back with the Music tab.
+        // ChangeNotifierProvider(create: (_) => MusicPlayer()),
       ],
       child: const CampfireApp(),
     ),

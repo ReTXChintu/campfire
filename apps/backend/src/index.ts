@@ -9,7 +9,8 @@ import { ensureIndexes as ensureMediaRequestIndexes } from "./lib/mediaRequests"
 import { ensureIndexes as ensureSourceIndexes, startSourceSync } from "./lib/videoSources";
 import { ensureIndexes as ensureOpinionIndexes } from "./lib/opinions";
 import { ensureIndexes as ensureFeedIndexes } from "./lib/feed";
-import { startMusicRefresh } from "./lib/music";
+// Music is switched off until a better source than 30-second previews turns up (lib/music.ts, routes/music.ts).
+// import { startMusicRefresh } from "./lib/music";
 import { ensureIndexes as ensureAnimeMapIndexes, startAnimeMapRefresh } from "./lib/animeMap";
 import { startRenditionQueue } from "./lib/renditionQueue";
 
@@ -27,7 +28,7 @@ import appVersionRoutes from "./routes/appVersion";
 import watchPartyRoutes from "./routes/watchParties";
 import requestRoutes, { requestImageRouter } from "./routes/requests";
 import exploreRoutes from "./routes/explore";
-import musicRoutes from "./routes/music";
+// import musicRoutes from "./routes/music";
 import feedRoutes from "./routes/feed";
 import titleRoutes from "./routes/title";
 import opinionRoutes from "./routes/opinions";
@@ -73,7 +74,7 @@ app.use("/api/requests", requestRoutes);
 app.use("/api/request-image", requestImageRouter);
 app.use("/api/explore", exploreRoutes);
 app.use("/api/feed", feedRoutes);
-app.use("/api/music", musicRoutes);
+// app.use("/api/music", musicRoutes); // Music is switched off (see the import above).
 app.use("/api/title", titleRoutes);
 app.use("/api/opinions", opinionRoutes);
 app.use("/api/sources", sourceRoutes);
@@ -111,7 +112,7 @@ Promise.all([
     startRenditionQueue();
     startSourceSync();
     startAnimeMapRefresh();
-    startMusicRefresh();
+    // startMusicRefresh(); // Music is switched off.
     server.listen(env.port, () => {
       console.log(`Campfire backend listening on http://0.0.0.0:${env.port}`);
     });
