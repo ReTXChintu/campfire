@@ -11,6 +11,7 @@ import '../services/library_store.dart';
 import '../services/opinion_store.dart';
 import '../services/title_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/notification_bell.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/feed/feed_hero.dart';
 import '../widgets/feed/for_you_rails.dart';
@@ -188,6 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 tooltip: 'Search',
                 onPressed: () => context.go('/search'),
               ),
+            const NotificationBell(),
             const JoinPartyButton(),
           ],
         ),

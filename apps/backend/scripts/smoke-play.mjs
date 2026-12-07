@@ -147,7 +147,7 @@ const artworkDir = mkdtempSync(join(tmpdir(), "campfire-play-artwork-"));
 const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
   cwd: join(import.meta.dirname, ".."),
   env: {
-    ...process.env, PORT: String(PORT), MONGODB_DB_NAME: DB_NAME, ARTWORK_DIR: artworkDir, TRICKPLAY: "off",
+    ...process.env, PORT: String(PORT), MONGODB_DB_NAME: DB_NAME, RATE_LIMITS: "off", ARTWORK_DIR: artworkDir, TRICKPLAY: "off",
     TMDB_API_KEY: "mock", TMDB_API_BASE: `http://127.0.0.1:${MOCK_PORT}/3`,
     BUNNY_API_BASE: `http://127.0.0.1:${MOCK_PORT}`, CLOUDFLARE_API_BASE: `http://127.0.0.1:${MOCK_PORT}`,
     ...(process.env.SMOKE_FRONTEND ? { FRONTEND_URL: process.env.SMOKE_FRONTEND } : {}),

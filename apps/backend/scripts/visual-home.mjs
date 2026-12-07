@@ -17,6 +17,7 @@
 // album, an artist, and the player bar with a song playing.
 // --taste takes only the taste question (desktop, phone), Home after answering it, and its Settings panel.
 // --list takes only My list: Home's row, the list's own page (desktop, phone) and the button in a title's panel.
+// --bell takes only the notification bell: its dot, and the inbox open (desktop, phone).
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -40,6 +41,7 @@ const SEARCH_ONLY = process.argv.includes("--search");
 const TASTE_ONLY = process.argv.includes("--taste");
 const MUSIC_ONLY = process.argv.includes("--music");
 const LIST_ONLY = process.argv.includes("--list");
+const BELL_ONLY = process.argv.includes("--bell");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -236,6 +238,30 @@ try {
       then: `document.querySelector('main [role=button][aria-label^="Play"]')?.click()`,
     });
     throw Object.assign(new Error("music only"), { done: true });
+  }
+  if (BELL_ONLY) {
+    await fetch(`http://127.0.0.1:${API_PORT}/auth/me/taste`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ genres: [], languages: [], services: [] }),
+    });
+    const userId = envValue("ADMIN_EMAIL").toLowerCase();
+    const ago = (minutes) => new Date(Date.now() - minutes * 60_000);
+    const poster = (path) => `https://image.tmdb.org/t/p/w342${path}`;
+    await db.collection("notifications").insertMany([
+      { userId, kind: "new-episode", title: "New episode of Stranger Things", body: "Season 5, episode 3: The Turnbow Trap", imageUrl: poster("/uOOtwVbSr4QDjAGIifLDwpb2Pdl.jpg"), target: { kind: "title", type: "tv", id: "66732" }, dedupeKey: "a", createdAt: ago(12), readAt: null },
+      { userId, kind: "request-added", title: "Parasite is now in Campfire", body: "You asked for it.", imageUrl: poster("/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg"), target: { kind: "title", type: "movie", id: "496243" }, dedupeKey: "b", createdAt: ago(190), readAt: null },
+      { userId, kind: "request-declined", title: "Your request for Some Lost Film was declined", body: "It isn't available anywhere in good quality yet. Ask again in a few months.", imageUrl: null, target: { kind: "requests", id: "x" }, dedupeKey: "c", createdAt: ago(60 * 30), readAt: ago(60 * 20) },
+      { userId, kind: "list-arrived", title: "Inception is now in Campfire", body: "It was on your list.", imageUrl: poster("/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg"), target: { kind: "title", type: "movie", id: "27205" }, dedupeKey: "d", createdAt: ago(60 * 24 * 4), readAt: ago(60 * 24 * 3) },
+    ]);
+    const openBell = `document.querySelector('button[aria-label^="Notifications"]')?.click()`;
+    await shot("bell-dot", 1440, 900, { path: "/list" });
+    await shot("bell-open", 1440, 900, { path: "/list", then: openBell });
+    await db.collection("notifications").updateMany({ userId, dedupeKey: { $in: ["a", "b"] } }, { $set: { readAt: null } });
+    await shot("bell-open-phone", 390, 844, { path: "/list", then: openBell });
+    await db.collection("notifications").deleteMany({ userId });
+    await shot("bell-empty", 1440, 900, { path: "/list", then: openBell });
+    throw Object.assign(new Error("bell only"), { done: true });
   }
   if (LIST_ONLY) {
     const put = (path, body) =>

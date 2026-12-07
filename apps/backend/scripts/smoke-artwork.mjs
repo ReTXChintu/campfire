@@ -434,6 +434,7 @@ const server = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     ...process.env,
     PORT: String(PORT),
     MONGODB_DB_NAME: DB_NAME,
+    RATE_LIMITS: "off",
     TMDB_API_KEY: "smoke-key",
     TMDB_API_BASE: `http://127.0.0.1:${MOCK_PORT}/3`,
     TMDB_IMAGE_BASE: `http://127.0.0.1:${MOCK_PORT}/t/p`,

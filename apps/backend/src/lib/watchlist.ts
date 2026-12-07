@@ -17,6 +17,9 @@ type SavedDoc = {
   id: string;
   savedAt: Date;
   card: Card | null;
+  /** Set once its arrival in the library has been dealt with (lib/airings.ts): true from the
+   * start for a title already there when saved, so only a later arrival is news. */
+  arrivalChecked?: boolean;
 };
 
 const MAX_SAVED = 500;
@@ -40,10 +43,23 @@ export async function setSaved(userId: string, type: TmdbType, id: string, saved
     return true;
   }
   if (!(await col.findOne({ _id })) && (await col.countDocuments({ userId })) >= MAX_SAVED) return false;
-  const card = await titleCard(type, id).catch(() => null);
+  const [card, library] = await Promise.all([
+    titleCard(type, id).catch(() => null),
+    libraryMatches([{ tmdbType: type, tmdbId: id }]),
+  ]);
   await col.updateOne(
     { _id },
-    { $set: card ? { card } : {}, $setOnInsert: { userId, type, id, savedAt: new Date(), ...(card ? {} : { card: null }) } },
+    {
+      $set: card ? { card } : {},
+      $setOnInsert: {
+        userId,
+        type,
+        id,
+        savedAt: new Date(),
+        arrivalChecked: library.has(`${type}:${id}`),
+        ...(card ? {} : { card: null }),
+      },
+    },
     { upsert: true },
   );
   return true;

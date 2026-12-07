@@ -73,6 +73,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     MONGODB_DB_NAME: DB_NAME,
     ARTWORK_DIR: artworkDir,
     TRICKPLAY: "off",
+    RATE_LIMITS: "off",
     ...(process.env.SMOKE_FRONTEND ? { FRONTEND_URL: process.env.SMOKE_FRONTEND } : {}),
   },
   stdio: ["ignore", "pipe", "pipe"],

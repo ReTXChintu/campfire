@@ -157,6 +157,7 @@ type TmdbDetail = TmdbListResult & {
   number_of_seasons?: number | null;
   number_of_episodes?: number | null;
   original_language?: string;
+  last_episode_to_air?: { season_number?: number; episode_number?: number; name?: string | null; air_date?: string | null } | null;
   seasons?: { season_number: number; name?: string; episode_count?: number }[];
   genres?: { id: number; name: string }[];
   images?: { logos?: TmdbLogo[] };
@@ -569,6 +570,22 @@ export async function isAnime(type: TmdbType, tmdbId: string): Promise<boolean> 
 }
 
 export const billed = (raw: TmdbDetail) => (raw.credits?.cast ?? []).slice().sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+
+/** A series' latest aired episode, from the same cached answer as its panel (lib/airings.ts). */
+export async function seriesAiring(tmdbId: string) {
+  const raw = await rawDetail("tv", tmdbId);
+  const name = (raw?.name || "").trim();
+  if (!raw || !name) return null;
+  const last = raw.last_episode_to_air;
+  return {
+    name,
+    posterUrl: image("w342", raw.poster_path),
+    last:
+      last && typeof last.season_number === "number" && typeof last.episode_number === "number" && last.season_number > 0
+        ? { season: last.season_number, episode: last.episode_number, name: last.name?.trim() || null, airDate: last.air_date || null }
+        : null,
+  };
+}
 
 /** A title's card, as the rows have it, from the same cached answer as its panel. Null when TMDb
  * doesn't know it or isn't answering. Used for things kept per viewer: their list (lib/watchlist.ts). */

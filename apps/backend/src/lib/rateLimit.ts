@@ -3,7 +3,8 @@ import type { Request, RequestHandler } from "express";
 /**
  * Attempt limits for the sign-in routes, kept in memory (one backend process; a restart forgets
  * them, which is fine for a limit measured in minutes). Each limiter counts hits per key in a
- * sliding window and answers 429 with Retry-After once a key is over.
+ * sliding window and answers 429 with Retry-After once a key is over. RATE_LIMITS=off turns them
+ * all off: a test hook (the smoke tests sign many accounts up from one address), never set in prod.
  */
 type Limit = { max: number; windowMs: number };
 
@@ -48,6 +49,10 @@ export function limitAttempts(options: { perAddress: Limit; perEmail?: Limit; wh
   const byAddress = makeCounter(options.perAddress);
   const byEmail = options.perEmail ? makeCounter(options.perEmail) : null;
   return (req, res, next) => {
+    if (/^(0|off|false|no)$/i.test(process.env.RATE_LIMITS ?? "")) {
+      next();
+      return;
+    }
     const email = typeof (req.body as { email?: unknown } | undefined)?.email === "string"
       ? ((req.body as { email: string }).email).trim().toLowerCase().slice(0, 200)
       : null;

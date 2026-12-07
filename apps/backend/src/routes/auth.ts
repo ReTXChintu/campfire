@@ -41,7 +41,8 @@ const loginLimit = limitAttempts({
   perAddress: { max: 30, windowMs: 10 * MINUTES },
   perEmail: { max: 8, windowMs: 10 * MINUTES },
 });
-const signupLimit = limitAttempts({ what: "new accounts from here", perAddress: { max: 5, windowMs: 60 * MINUTES } });
+// A household shares one address, so this is roomy; it only stops accounts being made in bulk.
+const signupLimit = limitAttempts({ what: "new accounts from here", perAddress: { max: 10, windowMs: 60 * MINUTES } });
 const resetRequestLimit = limitAttempts({
   what: "reset requests",
   perAddress: { max: 10, windowMs: 15 * MINUTES },

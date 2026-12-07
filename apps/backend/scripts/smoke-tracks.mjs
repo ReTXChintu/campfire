@@ -87,6 +87,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     // No TMDb calls (and so no renames) on the copied docs.
     TMDB_API_BASE: "http://127.0.0.1:9/3",
     TRICKPLAY: "off",
+    RATE_LIMITS: "off",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAdmin } from "../../middleware/auth";
 import { getUserById } from "../../lib/users";
+import { notify } from "../../lib/notifications";
 import { getCatalogVideo } from "../../lib/catalogVideos";
 import { getCatalogFolder } from "../../lib/catalogFolders";
 import {
@@ -144,6 +145,18 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   if (!doc) {
     res.status(404).json({ error: "Not found" });
     return;
+  }
+  // Everyone who wanted it hears how it ended (lib/notifications.ts), once per outcome.
+  if (doc.status !== existing.status && (doc.status === "added" || doc.status === "declined")) {
+    const added = doc.status === "added" && doc.catalogRef;
+    await notify(doc.upvotes, {
+      kind: added ? "request-added" : "request-declined",
+      title: added ? `${doc.title} is now in Campfire` : `Your request for ${doc.title} was declined`,
+      body: added ? "You asked for it." : doc.adminNote,
+      imageUrl: doc.refMeta?.posterUrl ?? null,
+      target: added ? { kind: doc.catalogRef!.kind, id: doc.catalogRef!.id } : { kind: "requests", id: doc._id },
+      dedupeKey: `request:${doc._id}:${doc.status}`,
+    }).catch((error) => console.error("Request notification failed:", error));
   }
   res.json({ request: await toAdminRequest(doc) });
 });

@@ -197,8 +197,8 @@ try {
   for (let i = 0; i < 6; i++) if ((await post("/auth/reset-password/request", { email: c })).status === 200) asks++;
   check("reset requests for one account are limited to three", asks === 3, asks);
   let signups = 0;
-  for (let i = 0; i < 8; i++) if ((await post("/auth/signup", { email: `flood${i}@example.com`, password: "flood-password" })).status === 200) signups++;
-  check("sign-ups from one address are limited to five an hour", signups === 2, signups); // three were made above
+  for (let i = 0; i < 12; i++) if ((await post("/auth/signup", { email: `flood${i}@example.com`, password: "flood-password" })).status === 200) signups++;
+  check("sign-ups from one address are limited to ten an hour", signups === 7, signups); // three were made above
 
   // ================= with mail: the code goes to the inbox =================
   await stop();

@@ -170,6 +170,7 @@ function startBackend(port, env) {
 const keyed = startBackend(PORT, {
   ...process.env,
   MONGODB_DB_NAME: DB_NAME,
+  RATE_LIMITS: "off",
   TMDB_API_KEY: "smoke-key",
   TMDB_API_BASE: `http://127.0.0.1:${MOCK_PORT}/3`,
   TMDB_IMAGE_BASE: `http://127.0.0.1:${MOCK_PORT}/t/p`,
@@ -178,7 +179,7 @@ const keyed = startBackend(PORT, {
 // process on Windows, so the key-less backend reads a copy of the .env with that one line removed.
 const nokeyEnvPath = join(imagesDir, "nokey.env");
 writeFileSync(nokeyEnvPath, envText.replace(/^TMDB_API_KEY=.*$/m, ""));
-const nokeyProcessEnv = { ...process.env, MONGODB_DB_NAME: NOKEY_DB_NAME, DOTENV_CONFIG_PATH: nokeyEnvPath };
+const nokeyProcessEnv = { ...process.env, MONGODB_DB_NAME: NOKEY_DB_NAME, RATE_LIMITS: "off", DOTENV_CONFIG_PATH: nokeyEnvPath };
 delete nokeyProcessEnv.TMDB_API_KEY;
 const nokey = startBackend(NOKEY_PORT, nokeyProcessEnv);
 

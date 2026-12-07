@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import NotificationBell from "./NotificationBell";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import SearchOverlay from "./SearchOverlay";
@@ -143,6 +144,8 @@ export default function TopBar() {
                   /
                 </span>
               </button>
+
+              <NotificationBell />
 
               <div className="relative" ref={menuRef}>
                 <button

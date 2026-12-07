@@ -34,6 +34,9 @@ import feedRoutes from "./routes/feed";
 import titleRoutes from "./routes/title";
 import opinionRoutes from "./routes/opinions";
 import watchlistRoutes from "./routes/watchlist";
+import notificationRoutes from "./routes/notifications";
+import { ensureIndexes as ensureNotificationIndexes } from "./lib/notifications";
+import { startAiringChecks } from "./lib/airings";
 import sourceRoutes from "./routes/sources";
 import sourceStreamRoutes from "./routes/sourceStream";
 
@@ -81,6 +84,7 @@ app.use("/api/feed", feedRoutes);
 app.use("/api/title", titleRoutes);
 app.use("/api/opinions", opinionRoutes);
 app.use("/api/watchlist", watchlistRoutes);
+app.use("/api/notifications", notificationRoutes);
 app.use("/api/sources", sourceRoutes);
 app.use("/api/source-stream", sourceStreamRoutes);
 
@@ -111,6 +115,7 @@ Promise.all([
   ensureSourceIndexes(),
   ensureOpinionIndexes(),
   ensureWatchlistIndexes(),
+  ensureNotificationIndexes(),
   ensureFeedIndexes(),
   ensureAnimeMapIndexes(),
 ])
@@ -118,6 +123,7 @@ Promise.all([
     startRenditionQueue();
     startSourceSync();
     startAnimeMapRefresh();
+    startAiringChecks();
     // startMusicRefresh(); // Music is switched off.
     server.listen(env.port, () => {
       console.log(`Campfire backend listening on http://0.0.0.0:${env.port}`);

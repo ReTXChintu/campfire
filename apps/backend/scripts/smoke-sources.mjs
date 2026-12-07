@@ -136,6 +136,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     MONGODB_DB_NAME: DB_NAME,
     ARTWORK_DIR: artworkDir,
     TRICKPLAY: "off",
+    RATE_LIMITS: "off",
     TMDB_API_BASE: "http://127.0.0.1:9/3",
     BUNNY_API_BASE: `http://127.0.0.1:${MOCK_PORT}`,
     CLOUDFLARE_API_BASE: `http://127.0.0.1:${MOCK_PORT}`,
