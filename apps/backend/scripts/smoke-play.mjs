@@ -242,24 +242,25 @@ try {
   check("one that hasn't got it says so when it's picked", (await stream(cfId, "tmdb:movie:700")).status === 404);
   check("and only that one was asked", asked.join() === "cloudflare 700", asked);
   check("Drive hasn't got what isn't in the library", !names(r).includes("Drive"));
-  const ownId = await addSource({ kind: "frame", name: "Own", codes: { movie: "https://own.example/{{file_id}}" } });
-  check("nor has a player of the library's own files", !names(await V("tmdb:movie:13")).includes("Own") && names(await V("home")).includes("Own"));
+  const ownId = await addSource({ kind: "frame", name: "Own", codes: { movie: "https://own.example/{{tmdb_id}}" } });
+  check("a player that takes a TMDb id has any title TMDb knows, and not a video it doesn't", names(await V("tmdb:movie:13")).includes("Own") && !names(await V("home")).includes("Own"));
   await api(`/api/admin/sources/${ownId}`, { token: admin, method: "DELETE" });
 
   // --- a player with a code for each kind ---
-  const code = (kind) => `https://own.example/${kind}/{{file_id}}`;
+  // By TMDb id: a film's own, an episode's series'.
+  const code = (kind) => `https://own.example/${kind}/{{tmdb_id}}`;
   const kindsId = await addSource({ kind: "frame", name: "Kinds", codes: { movie: code("movie"), tv: code("tv"), anime: code("anime") } });
   const goesTo = async (id) => (await V(id)).body.players.find((p) => p.id === kindsId)?.url.replace("https://own.example/", "");
   const each = async (ids) => (await Promise.all(ids.map(goesTo))).join();
-  check("a film, an episode, and anime of both", (await each(["lib", "ep1", "afilm", "aep"])) === "movie/lib,tv/ep1,anime/afilm,anime/aep", await each(["lib", "ep1", "afilm", "aep"]));
-  check("animation that isn't Japanese isn't anime, nor Japanese that isn't animation", (await each(["toys", "tokyo"])) === "movie/toys,movie/tokyo", await each(["toys", "tokyo"]));
-  check("an episode TMDb doesn't know goes by its series", (await each(["clip", "ova"])) === "tv/clip,anime/ova", await each(["clip", "ova"]));
-  check("failing that, by where it is", (await each(["home", "odd"])) === "movie/home,tv/odd", await each(["home", "odd"]));
+  check("a film, an episode, and anime of both", (await each(["lib", "ep1", "afilm", "aep"])) === "movie/800,tv/1396,anime/129,anime/1429", await each(["lib", "ep1", "afilm", "aep"]));
+  check("animation that isn't Japanese isn't anime, nor Japanese that isn't animation", (await each(["toys", "tokyo"])) === "movie/862,movie/990", await each(["toys", "tokyo"]));
+  check("an episode TMDb doesn't know has no id to play by", (await each(["clip", "ova"])) === ",", await each(["clip", "ova"]));
+  check("nor has a video outside TMDb altogether", (await each(["home", "odd"])) === ",", await each(["home", "odd"]));
   const setCodes = (codes) => api(`/api/admin/sources/${kindsId}`, { token: admin, method: "PATCH", body: { codes } });
   await setCodes({ movie: code("movie"), tv: code("tv"), anime: "" });
-  check("without a code of its own, anime is a film or a series", (await each(["afilm", "aep"])) === "movie/afilm,tv/aep", await each(["afilm", "aep"]));
+  check("without a code of its own, anime is a film or a series", (await each(["afilm", "aep"])) === "movie/129,tv/1429", await each(["afilm", "aep"]));
   await setCodes({ anime: code("anime") });
-  check("with only anime's, nothing else plays there", (await each(["lib", "ep1", "afilm"])) === ",,anime/afilm", await each(["lib", "ep1", "afilm"]));
+  check("with only anime's, nothing else plays there", (await each(["lib", "ep1", "afilm"])) === ",,anime/129", await each(["lib", "ep1", "afilm"]));
   check("the details say it's anime", (await api("/api/explore/title/movie/129", { token: viewer })).body.title.anime === true && (await api("/api/explore/title/movie/862", { token: viewer })).body.title.anime === false);
   await api(`/api/admin/sources/${kindsId}`, { token: admin, method: "DELETE" });
 

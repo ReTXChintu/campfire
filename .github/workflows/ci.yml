@@ -4,8 +4,9 @@ name: CI
 # type-check, lint, build and tests that are otherwise run by hand before a release. Without this a
 # dependency-update PR arrives with nothing having checked it.
 #
-# Not here: the backend smoke tests (scripts/smoke-*.mjs). They need a MongoDB and the backend's
-# .env, so they stay a local step before releasing.
+# The backend smoke tests that need nothing but a database run here too (the `smoke` job, against
+# a MongoDB container and a made-up .env). The ones that reach real services (Drive files, the
+# video hosts, LiveKit) stay a local step before releasing: see scripts/smoke-all.mjs.
 on:
   pull_request:
   push:
@@ -48,6 +49,41 @@ jobs:
       # are in code that's installed but never run (see the deps commit), so they don't block.
       - name: Security — production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  smoke:
+    # End to end against a real backend process: sign-in and reset codes, requests, artwork, the
+    # feed, opinions and My list, play, AniList, notifications, watching elsewhere and kids mode.
+    # TMDb, AniList, the video hosts and the mail server are local stand-ins, so nothing here needs
+    # a secret or the network.
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # Made-up values: the tests only ever talk to the MongoDB container and their own stand-ins.
+      # The Drive key is an empty JSON object; nothing these tests do reaches Drive.
+      - name: A made-up backend .env
+        run: |
+          cat > apps/backend/.env <<'EOF'
+          MONGODB_URI=mongodb://127.0.0.1:27017
+          ADMIN_EMAIL=admin@ci.test
+          ADMIN_PASSWORD=ci-admin-password
+          DRIVE_ROOT_FOLDER_ID=ci-root
+          FRONTEND_URL=http://127.0.0.1:5173
+          AUTH_JWT_SECRET=ci-jwt-secret-not-a-real-one
+          MEDIA_TOKEN_SECRET=ci-media-secret-not-a-real-one
+          GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=e30=
+          EOF
+      - name: Backend — smoke tests
+        run: npm run smoke -w @campfire/backend
 
   mobile:
     # Linux, though the apps ship for Android and Windows: the tests are pure Dart (the player is

@@ -3,6 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/logo.png" />
+    <!-- Installing the web app (Add to Home screen): its name, icon and colours. Browsers only offer
+         a full install on HTTPS; on plain HTTP this still gives the home-screen shortcut its icon. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0e0d0c" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Campfire" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Campfire</title>
     <meta name="description" content="Personal streaming and watch party app" />
