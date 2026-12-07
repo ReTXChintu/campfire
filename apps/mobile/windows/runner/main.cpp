@@ -1,9 +1,33 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <shlobj.h>
 #include <windows.h>
+
+#include <string>
 
 #include "flutter_window.h"
 #include "utils.h"
+
+// The app's settings and saved sign-in live in a folder named after the company and product in
+// Runner.rc (path_provider, shared_preferences and flutter_secure_storage all read them from the
+// exe). The product was "campfire_mobile" up to 1.9, so the folder is moved once to the new name,
+// before any plugin looks for it: without this an update would sign everyone out. Change the
+// company or product name again and this has to learn the next move too.
+static void MoveOldAppData(const KNOWNFOLDERID &folder) {
+  PWSTR base = nullptr;
+  if (FAILED(::SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, nullptr, &base))) {
+    ::CoTaskMemFree(base);
+    return;
+  }
+  const std::wstring company = std::wstring(base) + L"\\io.iboon\\";
+  ::CoTaskMemFree(base);
+  const std::wstring before = company + L"campfire_mobile";
+  const std::wstring now = company + L"Campfire";
+  if (::GetFileAttributesW(before.c_str()) != INVALID_FILE_ATTRIBUTES &&
+      ::GetFileAttributesW(now.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    ::MoveFileW(before.c_str(), now.c_str());
+  }
+}
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -17,6 +41,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  MoveOldAppData(FOLDERID_RoamingAppData);
+  MoveOldAppData(FOLDERID_LocalAppData);
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -27,7 +54,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"campfire_mobile", origin, size)) {
+  if (!window.Create(L"Campfire", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

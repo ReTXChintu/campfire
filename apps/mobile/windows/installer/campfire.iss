@@ -7,7 +7,7 @@
 ; AppId is a fixed, permanent GUID — Inno Setup uses it to recognize "this is an upgrade of the
 ; same app" across versions (Start Menu entry, uninstall registration, etc.). Never change it.
 #define MyAppName "Campfire"
-#define MyAppExeName "campfire_mobile.exe"
+#define MyAppExeName "Campfire.exe"
 #define MyAppPublisher "Campfire"
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
@@ -45,6 +45,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Everything flutter build windows produced — the exe plus every required DLL/data folder — none
 ; of it works if split apart, so the whole Release directory is staged as-is.
 Source: "{#ReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; The exe was campfire_mobile.exe up to 1.9: an update removes it, so the old one can't be started
+; by mistake from a leftover shortcut.
+Type: files; Name: "{app}\campfire_mobile.exe"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
