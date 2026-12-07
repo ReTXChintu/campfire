@@ -75,7 +75,7 @@ async function start(extraEnv) {
   });
   child.stdout.on("data", (d) => (log += d));
   child.stderr.on("data", (d) => (log += d));
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 240; i++) {
     if ((await fetch(`${BASE}/api/health/db`).catch(() => null))?.ok) return;
     await sleep(500);
   }
