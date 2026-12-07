@@ -300,9 +300,10 @@ function TastePanel({ initial }: { initial: Taste | null }) {
 }
 
 export default function SettingsPage() {
-  const { user, isAdmin, resetPassword, logout } = useAuth();
+  const { user, isAdmin, changePassword, logout } = useAuth();
   const navigate = useNavigate();
 
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -331,9 +332,8 @@ export default function SettingsPage() {
     }
     setSaving(true);
     try {
-      // There is no dedicated change-password endpoint; the reset route takes an email plus the new
-      // password and is the same thing for a signed-in user.
-      await resetPassword(user.email, newPassword);
+      await changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setSaved(true);
@@ -383,9 +383,19 @@ export default function SettingsPage() {
         ) : (
           <Panel
             title="Change password"
-            description="Sets a new password for this account straight away. There is no email confirmation."
+            description="Needs your current password. Your other devices are signed out when it changes."
           >
             <form onSubmit={onChangePassword} className="grid gap-4">
+              <PasswordField
+                id="settings-current-password"
+                label="Current password"
+                value={currentPassword}
+                onChange={(value) => {
+                  setCurrentPassword(value);
+                  setSaved(false);
+                }}
+                autoComplete="current-password"
+              />
               <PasswordField
                 id="settings-new-password"
                 label="New password"
@@ -421,7 +431,7 @@ export default function SettingsPage() {
               )}
               <button
                 type="submit"
-                disabled={saving || !newPassword || !confirmPassword}
+                disabled={saving || !currentPassword || !newPassword || !confirmPassword}
                 className="min-h-11 w-fit rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
               >
                 {saving ? "Saving…" : "Update password"}

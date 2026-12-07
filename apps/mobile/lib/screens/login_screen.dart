@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../config.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/reset_password_sheet.dart';
 import '../widgets/ui_kit.dart';
 
 enum _Mode { signIn, signUp }
@@ -281,6 +282,11 @@ class _Form extends StatelessWidget {
               style: const TextStyle(color: AppColors.textSecondary),
             ),
           ),
+          if (!isSignUp)
+            TextButton(
+              onPressed: submitting ? null : () => showResetPasswordSheet(context, email: emailController.text.trim()),
+              child: const Text('Forgot password?', style: TextStyle(color: AppColors.textSecondary)),
+            ),
           const SizedBox(height: 10),
           const Text(
             'On an Android TV, Campfire shows a pairing code instead of this form.',

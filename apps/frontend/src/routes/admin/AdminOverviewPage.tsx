@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import AdminShell from "../../components/admin/AdminShell";
 import ScanButton from "../../components/admin/ScanButton";
+import PasswordResetsPanel from "../../components/admin/PasswordResetsPanel";
 import { useAdminOverview } from "../../hooks/useAdminCatalog";
 import { useAdminRequestCounts } from "../../hooks/useAdminRequests";
 import { useLibrary } from "../../hooks/useCatalog";
@@ -185,6 +186,8 @@ export default function AdminOverviewPage() {
                 </div>
               )}
             </section>
+
+            <PasswordResetsPanel />
           </div>
         </>
       )}

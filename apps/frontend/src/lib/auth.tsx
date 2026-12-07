@@ -3,7 +3,7 @@
    be imported together. */
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, getToken, setToken, clearToken, SIGNED_OUT_EVENT } from "./api";
+import { apiGet, apiPost, apiPut, getToken, setToken, clearToken, SIGNED_OUT_EVENT } from "./api";
 import type { LanguagePrefs, Taste } from "./types";
 
 type Me = {
@@ -25,7 +25,11 @@ type AuthContextValue = {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   signup: (email: string, password: string, name?: string) => Promise<void>;
-  resetPassword: (email: string, newPassword: string) => Promise<void>;
+  /** Asks for a reset code; says whether it comes by email or from the admin. */
+  requestReset: (email: string) => Promise<"email" | "admin">;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
+  /** Changes the signed-in viewer's password (their other devices are signed out). */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
 };
 
@@ -68,8 +72,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTokenState(newToken);
   };
 
-  const resetPassword = async (email: string, newPassword: string) => {
-    const { token: newToken } = await apiPost<{ token: string }>("/auth/reset-password", { email, newPassword });
+  const requestReset = async (email: string) => {
+    const { via } = await apiPost<{ via: "email" | "admin" }>("/auth/reset-password/request", { email });
+    return via;
+  };
+
+  const resetPassword = async (email: string, code: string, newPassword: string) => {
+    const { token: newToken } = await apiPost<{ token: string }>("/auth/reset-password", { email, code, newPassword });
+    setToken(newToken);
+    setTokenState(newToken);
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const { token: newToken } = await apiPut<{ token: string }>("/auth/me/password", { currentPassword, newPassword });
     setToken(newToken);
     setTokenState(newToken);
   };
@@ -89,7 +104,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading: !!token && isLoading,
         login,
         signup,
+        requestReset,
         resetPassword,
+        changePassword,
         logout,
       }}
     >

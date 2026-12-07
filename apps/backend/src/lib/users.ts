@@ -14,6 +14,9 @@ export type UserDoc = {
   languages?: LanguagePrefs | null;
   // Genres, languages and services they picked (lib/taste.ts); absent until they've been asked.
   taste?: Taste | null;
+  // Goes up by one whenever the password changes. Sign-in tokens carry the number they were made
+  // under (middleware/auth.ts), so changing a password signs every other device out.
+  passwordVersion?: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -100,17 +103,28 @@ export async function verifyPassword(user: UserDoc, password: string): Promise<b
   return bcrypt.compare(password, user.passwordHash);
 }
 
-/** No email/token step by design — this app is personal-use only. That makes it a way to take an
- * account over, so the admin account is refused: its password only ever comes from ADMIN_PASSWORD
- * in .env. Returns false for the admin and for an unknown email alike, after the same hashing
- * work, so the answer doesn't give away which email is the admin's. */
-export async function resetPassword(email: string, newPassword: string): Promise<boolean> {
+/** Sets a new password and signs every existing token out (passwordVersion). The admin account is
+ * refused: its password only ever comes from ADMIN_PASSWORD in .env. Returns the updated user, or
+ * null for the admin and for an unknown email alike. Callers prove who's asking first: a reset
+ * code (lib/passwordResets.ts) or the current password (changePassword). */
+export async function setPassword(email: string, newPassword: string): Promise<UserDoc | null> {
   const col = await collection();
   const id = email.toLowerCase();
   const passwordHash = await bcrypt.hash(newPassword, 12);
-  if (isAdminEmail(id)) return false;
-  const result = await col.updateOne({ _id: id }, { $set: { passwordHash, updatedAt: new Date() } });
-  return result.matchedCount > 0;
+  if (isAdminEmail(id)) return null;
+  return col.findOneAndUpdate(
+    { _id: id },
+    { $set: { passwordHash, updatedAt: new Date() }, $inc: { passwordVersion: 1 } },
+    { returnDocument: "after" },
+  );
+}
+
+/** A signed-in viewer changing their own password: the current one has to be right. */
+export async function changePassword(userId: string, currentPassword: string, newPassword: string): Promise<UserDoc | null> {
+  const user = await getUserById(userId);
+  if (!user || isAdminEmail(user.email)) return null;
+  if (!(await verifyPassword(user, currentPassword))) return null;
+  return setPassword(user.email, newPassword);
 }
 
 export async function setLanguagePrefs(userId: string, languages: LanguagePrefs | null): Promise<void> {

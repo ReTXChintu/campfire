@@ -150,6 +150,25 @@ class AuthService extends ChangeNotifier {
     }
   }
 
+  /// Forgot password, step one: asks the server for a reset code. Returns where the code will come
+  /// from: 'email' or 'admin' (backend lib/passwordResets.ts). Throws [ApiException] when refused.
+  Future<String> requestReset(String email) async {
+    final data = await ApiClient.post('/auth/reset-password/request', {'email': email}) as Map<String, dynamic>;
+    return data['via'] == 'email' ? 'email' : 'admin';
+  }
+
+  /// Step two: the code and the new password. Signs in on success; throws [ApiException] on a
+  /// wrong or run-out code.
+  Future<void> resetPassword(String email, String code, String newPassword) async {
+    final data = await ApiClient.post('/auth/reset-password', {
+      'email': email,
+      'code': code,
+      'newPassword': newPassword,
+    }) as Map<String, dynamic>;
+    await TokenStore.write(data['token'] as String);
+    await _loadCurrentUser();
+  }
+
   /// Saves the viewer's languages (null clears them). Throws [ApiException] on a refusal — the
   /// backend's message says what's wrong ("Pick a subtitle language").
   Future<void> saveLanguages(LanguagePrefs? prefs) async {

@@ -9,10 +9,13 @@ import {
   getUserById,
   setLanguagePrefs,
   setTaste,
-  resetPassword,
+  changePassword,
+  setPassword,
   verifyPassword,
 } from "../lib/users";
-import { requireAuth } from "../middleware/auth";
+import { notePasswordVersion, requireAuth } from "../middleware/auth";
+import { limitAttempts } from "../lib/rateLimit";
+import { consumeResetCode, requestPasswordReset, resetVia } from "../lib/passwordResets";
 import { isAdminEmail } from "../lib/admin";
 import { parseLanguagePrefs } from "../lib/mediaTracks";
 import { parseTaste } from "../lib/taste";
@@ -21,14 +24,40 @@ const router = Router();
 
 const MIN_PASSWORD_LENGTH = 8;
 
-function signToken(user: { _id: string; email: string }): string {
-  return jwt.sign({ userId: user._id, email: user.email }, env.authJwtSecret, { expiresIn: "30d" });
+// `pv` is the account's password version when the token was made; a later password change makes
+// the token stop working (middleware/auth.ts).
+function signToken(user: { _id: string; email: string; passwordVersion?: number }): string {
+  return jwt.sign({ userId: user._id, email: user.email, pv: user.passwordVersion ?? 0 }, env.authJwtSecret, {
+    expiresIn: "30d",
+  });
 }
+
+// Attempt limits (lib/rateLimit.ts). Guessing a password is limited per account and per address;
+// signing up and asking for reset codes per address, so nobody can fill the database or the
+// admin's reset list, or make the server send mail in bulk.
+const MINUTES = 60_000;
+const loginLimit = limitAttempts({
+  what: "sign-in attempts",
+  perAddress: { max: 30, windowMs: 10 * MINUTES },
+  perEmail: { max: 8, windowMs: 10 * MINUTES },
+});
+const signupLimit = limitAttempts({ what: "new accounts from here", perAddress: { max: 5, windowMs: 60 * MINUTES } });
+const resetRequestLimit = limitAttempts({
+  what: "reset requests",
+  perAddress: { max: 10, windowMs: 15 * MINUTES },
+  perEmail: { max: 3, windowMs: 15 * MINUTES },
+});
+const resetLimit = limitAttempts({
+  what: "reset attempts",
+  perAddress: { max: 20, windowMs: 15 * MINUTES },
+  perEmail: { max: 8, windowMs: 15 * MINUTES },
+});
+const passwordChangeLimit = limitAttempts({ what: "password attempts", perAddress: { max: 10, windowMs: 15 * MINUTES } });
 
 // No Google OAuth — a self-issued JWT, no session store. The one admin account is seeded from
 // .env at startup (see lib/users.ts's seedAdminUser); everyone else signs up below. Both web and
 // mobile hit these same routes.
-router.post("/login", async (req, res) => {
+router.post("/login", loginLimit, async (req, res) => {
   const { email, password } = req.body as { email?: string; password?: string };
   if (!email || !password) {
     res.status(400).json({ error: "email and password are required" });
@@ -47,7 +76,7 @@ router.post("/login", async (req, res) => {
 
 // Open signup, no invite code — matches the old "any Google account can sign in" behavior, just
 // with a password instead of an OAuth handshake. Never grants admin (see lib/admin.ts).
-router.post("/signup", async (req, res) => {
+router.post("/signup", signupLimit, async (req, res) => {
   const { email, password, name } = req.body as { email?: string; password?: string; name?: string };
   if (!email || !password) {
     res.status(400).json({ error: "email and password are required" });
@@ -72,12 +101,37 @@ router.post("/signup", async (req, res) => {
   res.json({ token: signToken(user) });
 });
 
-// No email/token step, no old-password check — personal-use app, forgetting the password
-// shouldn't lock anyone out. The admin account is refused (lib/users.ts's resetPassword).
-router.post("/reset-password", async (req, res) => {
-  const { email, newPassword } = req.body as { email?: string; newPassword?: string };
+// Forgot password, step one: ask for a reset code (lib/passwordResets.ts). The answer is the same
+// whether or not the email has an account; `via` says where the code will come from on this
+// server — the viewer's inbox, or the admin.
+router.post("/reset-password/request", resetRequestLimit, async (req, res) => {
+  const { email } = req.body as { email?: string };
+  if (!email || typeof email !== "string") {
+    res.status(400).json({ error: "email is required" });
+    return;
+  }
+  try {
+    await requestPasswordReset(email);
+  } catch (error) {
+    // Mail not going out isn't the caller's to know about, but it is the admin's.
+    console.error("Password reset mail failed:", error);
+  }
+  res.json({ ok: true, via: resetVia() });
+});
+
+// Step two: the code plus the new password. Signs every other device out. The admin account is
+// refused with the same answer as a wrong code. (Before reset codes this route took just an email
+// and a password; an app from then is told to update.)
+router.post("/reset-password", resetLimit, async (req, res) => {
+  const { email, code, newPassword } = req.body as { email?: string; code?: string; newPassword?: string };
   if (!email || !newPassword) {
     res.status(400).json({ error: "email and newPassword are required" });
+    return;
+  }
+  if (!code || typeof code !== "string") {
+    res.status(400).json({
+      error: "Resetting a password needs a reset code now. Update Campfire, or reset it on the website.",
+    });
     return;
   }
   if (newPassword.length < MIN_PASSWORD_LENGTH) {
@@ -85,14 +139,34 @@ router.post("/reset-password", async (req, res) => {
     return;
   }
 
-  const updated = await resetPassword(email, newPassword);
-  if (!updated) {
-    res.status(404).json({ error: "No account with that email can be reset here" });
+  const user = (await consumeResetCode(email, code)) ? await setPassword(email, newPassword) : null;
+  if (!user) {
+    res.status(400).json({ error: "That code isn't right, or it has run out. Ask for a new one." });
     return;
   }
+  notePasswordVersion(user._id, user.passwordVersion ?? 0);
+  res.json({ token: signToken(user) });
+});
 
-  const user = await getUserByEmail(email);
-  res.json({ token: signToken(user!) });
+// A signed-in viewer changing their own password: needs the current one. Other devices are signed
+// out; this one gets a fresh token.
+router.put("/me/password", requireAuth, passwordChangeLimit, async (req, res) => {
+  const { currentPassword, newPassword } = req.body as { currentPassword?: string; newPassword?: string };
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: "currentPassword and newPassword are required" });
+    return;
+  }
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+    return;
+  }
+  const user = await changePassword(req.authUser!.userId, currentPassword, newPassword);
+  if (!user) {
+    res.status(400).json({ error: "Your current password isn't right." });
+    return;
+  }
+  notePasswordVersion(user._id, user.passwordVersion ?? 0);
+  res.json({ token: signToken(user) });
 });
 
 router.get("/me", requireAuth, async (req, res) => {

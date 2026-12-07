@@ -46,6 +46,7 @@ import adminTrackRoutes from "./routes/admin/tracks";
 import adminEmbedRoutes from "./routes/admin/embeds";
 import adminSourceRoutes from "./routes/admin/sources";
 import adminAnilistRoutes from "./routes/admin/anilist";
+import adminResetRoutes from "./routes/admin/resets";
 import { queueStaleTrackReads } from "./lib/mediaTracks";
 import { matchCatalog } from "./lib/episodeArtwork";
 
@@ -91,6 +92,7 @@ app.use("/api/admin/catalog/tracks", adminTrackRoutes);
 app.use("/api/admin/embeds", adminEmbedRoutes);
 app.use("/api/admin/sources", adminSourceRoutes);
 app.use("/api/admin/anilist", adminAnilistRoutes);
+app.use("/api/admin/password-resets", adminResetRoutes);
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err);

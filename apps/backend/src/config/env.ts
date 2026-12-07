@@ -85,6 +85,20 @@ export const env = {
   get trickplayEnabled() {
     return !/^(0|off|false|no)$/i.test(process.env.TRICKPLAY ?? "");
   },
+  // Outgoing mail for password reset codes — optional (lib/mailer.ts). Without SMTP_HOST, a reset
+  // code comes from the admin instead. MAIL_FROM defaults to the SMTP user.
+  get smtp(): { host: string; port: number; user: string; pass: string; from: string } | undefined {
+    const host = process.env.SMTP_HOST;
+    if (!host) return undefined;
+    const user = process.env.SMTP_USER || "";
+    return {
+      host,
+      port: Number(process.env.SMTP_PORT) || 587,
+      user,
+      pass: process.env.SMTP_PASS || "",
+      from: process.env.MAIL_FROM || user,
+    };
+  },
   // Optional. With it, a pasted IMDb/TMDb link on a request is resolved to a real title, year,
   // type and poster; without it the link is simply stored and the admin opens it themselves.
   // Nothing fails when it's missing — see lib/referenceLink.ts.
