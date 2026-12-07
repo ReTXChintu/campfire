@@ -113,6 +113,18 @@ export const env = {
     return process.env.TMDB_IMAGE_BASE || "https://image.tmdb.org/t/p";
   },
   // Test hooks (scripts/smoke-anilist.mjs points them at a local mock); never set in prod.
+  // Optional: a Trakt API app (trakt.tv/oauth/applications), so viewers can link their Trakt account
+  // and have watched history, ratings and watchlist sync both ways (lib/trakt.ts). Without both,
+  // the Trakt setting isn't shown.
+  get trakt(): { clientId: string; clientSecret: string } | undefined {
+    const clientId = process.env.TRAKT_CLIENT_ID;
+    const clientSecret = process.env.TRAKT_CLIENT_SECRET;
+    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+  },
+  // Test hook only (scripts/smoke-trakt.mjs points it at a local mock); never set in prod.
+  get traktApiBase() {
+    return process.env.TRAKT_API_BASE || "https://api.trakt.tv";
+  },
   get anilistApiBase() {
     return process.env.ANILIST_API_BASE || "https://graphql.anilist.co";
   },

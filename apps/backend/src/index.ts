@@ -37,6 +37,8 @@ import watchlistRoutes from "./routes/watchlist";
 import notificationRoutes from "./routes/notifications";
 import trackingRoutes from "./routes/tracking";
 import recapRoutes from "./routes/recap";
+import traktRoutes from "./routes/trakt";
+import { startTraktSync } from "./lib/trakt";
 import { ensureIndexes as ensureTrackingIndexes } from "./lib/tracking";
 import { ensureIndexes as ensureNotificationIndexes } from "./lib/notifications";
 import { startAiringChecks } from "./lib/airings";
@@ -90,6 +92,7 @@ app.use("/api/watchlist", watchlistRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/tracking", trackingRoutes);
 app.use("/api/recap", recapRoutes);
+app.use("/api/trakt", traktRoutes);
 app.use("/api/sources", sourceRoutes);
 app.use("/api/source-stream", sourceStreamRoutes);
 
@@ -130,6 +133,7 @@ Promise.all([
     startSourceSync();
     startAnimeMapRefresh();
     startAiringChecks();
+    startTraktSync();
     // startMusicRefresh(); // Music is switched off.
     server.listen(env.port, () => {
       console.log(`Campfire backend listening on http://0.0.0.0:${env.port}`);

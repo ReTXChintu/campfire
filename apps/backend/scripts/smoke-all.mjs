@@ -12,7 +12,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 
-const TESTS = ["auth", "requests", "artwork", "feed", "opinions", "play", "anilist", "notifications", "tracking", "agelimit"];
+const TESTS = ["auth", "requests", "artwork", "feed", "opinions", "play", "anilist", "notifications", "tracking", "agelimit", "trakt"];
 
 const args = process.argv.slice(2);
 const onlyAt = args.indexOf("--only");

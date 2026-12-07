@@ -17,6 +17,7 @@ import '../widgets/app_shell.dart';
 import '../widgets/join_party_action.dart';
 import '../widgets/age_limit_sheet.dart';
 import '../widgets/recap_sheet.dart';
+import '../widgets/trakt_sheet.dart';
 import '../widgets/taste_sheet.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/ui_kit.dart';
@@ -183,6 +184,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 title: 'Month and year in review',
                 subtitle: 'How much you watched, and of what',
                 onTap: () => showRecapSheet(context),
+              ),
+              TraktSettingsRow(
+                builder: (context, subtitle, onTap) => SettingsRow(icon: Icons.sync_alt, title: 'Trakt', subtitle: subtitle, onTap: onTap),
               ),
               // Only a backend that asks for a taste has one to edit.
               if (user != null && (user.taste != null || user.needsTaste)) ...[
