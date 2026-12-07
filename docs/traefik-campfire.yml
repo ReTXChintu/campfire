@@ -1,0 +1,40 @@
+# Campfire on the shared Traefik: /var/www/infrastructure/traefik/dynamic/campfire.yml on the
+# server (docs/https.md). The web app and the backend run under pm2 on the host and speak plain
+# HTTP; Traefik takes HTTPS for the name with its own Let's Encrypt certificate and passes
+# requests on. Nothing here touches any other route or certificate, and the plain ports keep
+# working.
+http:
+  routers:
+    # The backend's routes all start with /api or /auth; the longer rule wins.
+    campfire-api:
+      rule: "Host(`campf-ire.duckdns.org`) && (PathPrefix(`/api`) || PathPrefix(`/auth`))"
+      entryPoints: [websecure]
+      service: campfire-api
+      tls:
+        certResolver: letsencrypt
+    campfire-web:
+      rule: "Host(`campf-ire.duckdns.org`)"
+      entryPoints: [websecure]
+      service: campfire-web
+      tls:
+        certResolver: letsencrypt
+    # Plain http:// on the name goes to https://.
+    campfire-to-https:
+      rule: "Host(`campf-ire.duckdns.org`)"
+      entryPoints: [web]
+      middlewares: [campfire-to-https]
+      service: noop@internal
+  middlewares:
+    campfire-to-https:
+      redirectScheme:
+        scheme: https
+        permanent: false
+  services:
+    campfire-api:
+      loadBalancer:
+        servers:
+          - url: "http://172.19.0.1:50001"
+    campfire-web:
+      loadBalancer:
+        servers:
+          - url: "http://172.19.0.1:50000"

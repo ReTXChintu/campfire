@@ -32,8 +32,16 @@ export const env = {
   get adminPassword() {
     return required("ADMIN_PASSWORD");
   },
+  // FRONTEND_URL may list several addresses, comma-separated, for a web app reachable more than
+  // one way (plain http://<IP>:<port> and an HTTPS name behind a proxy, see docs/https.md). The
+  // first is the one links are made with; all of them may call the API.
   get frontendUrl() {
-    return required("FRONTEND_URL");
+    return this.frontendOrigins[0];
+  },
+  get frontendOrigins() {
+    const origins = required("FRONTEND_URL").split(",").map((o) => o.trim().replace(/[/]+$/, "")).filter(Boolean);
+    if (origins.length === 0) throw new Error("Missing required env var: FRONTEND_URL");
+    return origins;
   },
   get authJwtSecret() {
     return required("AUTH_JWT_SECRET");

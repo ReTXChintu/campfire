@@ -124,7 +124,7 @@ function parseTemplate(raw: string): string {
   if (url.username || url.password) throw new FrameError("The src can't have a user name or password in it.");
   if (url.host.includes("campfire-") && url.host.includes("-probe")) throw new FrameError("A TMDb placeholder can't be part of the site's name.");
   // Framed here, Campfire's own pages could reach the viewer's sign-in.
-  if (url.host === new URL(env.frontendUrl).host) throw new FrameError("The src can't be Campfire itself.");
+  if (env.frontendOrigins.some((origin) => url.host === new URL(origin).host)) throw new FrameError("The src can't be Campfire itself.");
   return url.toString().replace(/campfire-(tmdb_id|anilist_id|season|episode)-probe/g, (_all, name: string) => `{{${name}}}`);
 }
 

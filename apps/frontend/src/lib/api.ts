@@ -1,4 +1,7 @@
-export const API_URL = import.meta.env.VITE_API_URL;
+// A page opened over HTTPS can only call an HTTPS API, so a site reachable both ways (plain
+// http://<IP>:<port> and an HTTPS name behind a proxy, see docs/https.md) has two addresses for it.
+export const API_URL =
+  (window.location.protocol === "https:" && import.meta.env.VITE_API_URL_HTTPS) || import.meta.env.VITE_API_URL;
 
 const TOKEN_KEY = "campfire_token";
 

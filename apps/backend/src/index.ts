@@ -62,7 +62,7 @@ import { matchCatalog } from "./lib/episodeArtwork";
 
 const app = express();
 
-app.use(cors({ origin: env.frontendUrl }));
+app.use(cors({ origin: env.frontendOrigins }));
 // Only parses bodies whose Content-Type is application/json — binary uploads (stage) and raw-text
 // uploads (subtitles) declare other content types and pass through untouched.
 app.use(express.json({ limit: "5mb" }));
