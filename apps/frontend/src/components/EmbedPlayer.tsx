@@ -79,7 +79,8 @@ function zoryvaProgressEvent(
 
 /** Plays a title in another site's own player, calling `onFailed` when that says it can't or the site
  * can't be reached. The server has already dropped ones their provider says are gone; the buttons are
- * for a failure the player doesn't report. No watch party, resume or tracks here. */
+ * for a failure the player doesn't report. No resume or tracks here; a watch party follows along
+ * with it (PartyFollowBar) but can't press anything in it. */
 export default function EmbedPlayer({
   url,
   frame: look = DEFAULT_FRAME,
@@ -91,6 +92,8 @@ export default function EmbedPlayer({
   onFailed,
   onExit,
   onProgress,
+  onNext,
+  overlayRef,
 }: {
   url: string;
   /** How a player added by its embed code is drawn. */
@@ -104,6 +107,10 @@ export default function EmbedPlayer({
   onFailed: () => void;
   onExit: () => void;
   onProgress: (progress: { event: string; currentTime: number; duration: number }) => void;
+  /** Takes over "Next episode": in a watch party the whole party moves, not just this device. */
+  onNext?: () => void;
+  /** An element laid over the player that takes no clicks, for a party's countdown. */
+  overlayRef?: (element: HTMLDivElement | null) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const loaded = useRef(false);
@@ -164,19 +171,22 @@ export default function EmbedPlayer({
 
   return (
     <div>
-      <iframe
-        key={url}
-        ref={frame}
-        src={withApi(url)}
-        title={title}
-        onLoad={handleLoad}
-        className="aspect-video w-full rounded-2xl border-0 bg-black"
-        style={{ aspectRatio: look.ratio ?? undefined, borderRadius: look.radius ?? undefined }}
-        allow={look.allow}
-        allowFullScreen={look.allowFullscreen}
-        referrerPolicy={look.referrerPolicy as ReferrerPolicy}
-        sandbox={safeSandbox(url, look.sandbox)}
-      />
+      <div className="relative">
+        <iframe
+          key={url}
+          ref={frame}
+          src={withApi(url)}
+          title={title}
+          onLoad={handleLoad}
+          className="block aspect-video w-full rounded-2xl border-0 bg-black"
+          style={{ aspectRatio: look.ratio ?? undefined, borderRadius: look.radius ?? undefined }}
+          allow={look.allow}
+          allowFullScreen={look.allowFullscreen}
+          referrerPolicy={look.referrerPolicy as ReferrerPolicy}
+          sandbox={safeSandbox(url, look.sandbox)}
+        />
+        {overlayRef && <div ref={overlayRef} className="pointer-events-none absolute inset-0" />}
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-2.5 text-sm text-text-secondary">
         <span role="status" className="mr-auto">
           Playing from {name}.{others.length > 0 && " Not working?"}
@@ -191,7 +201,16 @@ export default function EmbedPlayer({
             Play from {other.name}
           </button>
         ))}
-        {nextFileId && (
+        {nextFileId && onNext && (
+          <button
+            type="button"
+            onClick={onNext}
+            className="inline-flex min-h-11 items-center rounded-lg bg-accent px-4 font-bold text-black transition hover:brightness-110"
+          >
+            Next episode
+          </button>
+        )}
+        {nextFileId && !onNext && (
           <Link
             to={`/watch/${nextFileId}`}
             className="inline-flex min-h-11 items-center rounded-lg bg-accent px-4 font-bold text-black transition hover:brightness-110"

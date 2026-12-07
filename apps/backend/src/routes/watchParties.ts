@@ -7,6 +7,7 @@ import {
   createWatchParty,
   endWatchParty,
   getWatchPartyByCode,
+  parsePartySource,
   serializeWatchParty,
   updateHostParticipantIdentity,
   updateWatchPartyState,
@@ -107,11 +108,19 @@ router.post("/", requireAuth, async (req, res) => {
     res.status(400).json({ error: "fileId is required" });
     return;
   }
+  let source: string | null;
+  try {
+    source = parsePartySource((req.body as Record<string, unknown>).source) ?? null;
+  } catch {
+    res.status(400).json({ error: "Invalid source" });
+    return;
+  }
 
   const party = await createWatchParty({
     fileId,
     title: typeof title === "string" && title.trim() ? title.trim() : null,
     hostUserId: req.authUser!.userId,
+    source,
   });
   res.status(201).json({ party: serializeWatchParty(party) });
 });
@@ -166,6 +175,13 @@ router.patch("/:partyId/state", requireAuth, async (req, res) => {
     res.status(400).json({ error: "Invalid payload" });
     return;
   }
+  let source: string | null | undefined;
+  try {
+    source = parsePartySource((req.body as Record<string, unknown>).source);
+  } catch {
+    res.status(400).json({ error: "Invalid source" });
+    return;
+  }
   let audioTrack: PartyTrackChoice | null | undefined;
   let subtitleTrack: PartyTrackChoice | null | undefined;
   try {
@@ -181,6 +197,7 @@ router.patch("/:partyId/state", requireAuth, async (req, res) => {
     positionSeconds,
     playbackRate,
     fileId,
+    source,
     audioTrack,
     subtitleTrack,
   });
@@ -239,6 +256,13 @@ router.post("/:partyId/join-token", requireAuth, async (req, res) => {
   };
   if (!deviceId || !deviceLabel || !clientKind) {
     res.status(400).json({ error: "deviceId, deviceLabel, and clientKind are required" });
+    return;
+  }
+  // A party on another site's player is "follow along" (lib/watchParties.ts). A client from before
+  // that would open the library's file instead and sit out of step with everyone, so it's told to
+  // update; one that knows says so with `follows`.
+  if (party.source && (req.body as { follows?: unknown }).follows !== true) {
+    res.status(409).json({ error: "Update Campfire to join this party: it's playing from another source.", needsUpdate: true });
     return;
   }
 

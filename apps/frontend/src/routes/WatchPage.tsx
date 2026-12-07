@@ -6,6 +6,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import VideoPlayer from "../components/VideoPlayer";
 import DesktopAppRequiredNotice from "../components/DesktopAppRequiredNotice";
 import EmbedPlayer from "../components/EmbedPlayer";
+import PartyFollowBar from "../components/PartyFollowBar";
 import StreamPlayer from "../components/StreamPlayer";
 import Trailer from "../components/Trailer";
 import ReactionOverlay, { type FloatingReaction } from "../components/ReactionOverlay";
@@ -37,6 +38,7 @@ import type {
 import NotFoundPage from "./NotFoundPage";
 import { PAGE_X } from "../lib/layout";
 import { webPlayers } from "../lib/players";
+import { followLeader, frameAnnounces, type FrameUpdate } from "../lib/partyFollow";
 import { isTitleId } from "../lib/play";
 import SourcePanel from "../components/SourcePanel";
 import NowPlayingInfo from "../components/NowPlayingInfo";
@@ -157,12 +159,27 @@ export default function WatchPage() {
   const players = playersRef.current?.list ?? [];
   const sources = video?.sources ?? players;
   const asTitle = isTitleId(fileId ?? "");
+  const watchParty = useWatchParty(partyId);
+  const createWatchParty = useCreateWatchParty();
+  const joinWatchPartyToken = useJoinWatchPartyToken(partyId, {
+    confirmed: joinConfirmed,
+    chosenMainDeviceId: joinChosenMainDeviceId,
+  });
+  const joinedParty =
+    joinWatchPartyToken.data && "party" in joinWatchPartyToken.data ? joinWatchPartyToken.data.party : null;
+  // A bad/expired party code 404s both queries — without this, the UI just sits on "Joining
+  // party room..." forever with the invalid code still shown in the badge, no explanation.
+  const partyLoadFailed = !!partyId && (watchParty.isError || joinWatchPartyToken.isError);
+  // Everyone in a party plays from the party's source: the library's own file, kept in real sync,
+  // unless it was started on another site's player ("follow along", lib/partyFollow.ts). Null
+  // until the party has answered.
+  const partyNow = watchParty.data ?? joinedParty;
+  const partySource = !partyId ? null : partyNow ? (partyNow.source ?? "drive") : partyLoadFailed ? "drive" : null;
   // Nothing is tried by itself: it's the source picked here or in the title's details, the one the
-  // episode before played from, or the only one there is. A watch party always plays the file, since
-  // nothing else can be kept in sync.
+  // episode before played from, or the only one there is.
   const lastSource = useRef<string | null>(null);
   const selected = partyId
-    ? "drive"
+    ? partySource
     : (picked.chosen ?? searchParams.get("source") ?? lastSource.current ?? (sources.length === 1 ? sources[0].id : null));
   useEffect(() => {
     if (selected) lastSource.current = selected;
@@ -184,15 +201,14 @@ export default function WatchPage() {
       startAt: position ?? picked.startAt,
     });
   useEffect(() => {
-    // Leaving a party mid-film carries on with the file it was playing.
-    if (partyId && fileId) setPick({ ...NO_PICK, fileId, chosen: "drive" });
-  }, [partyId, fileId]);
-  const watchParty = useWatchParty(partyId);
-  const createWatchParty = useCreateWatchParty();
-  const joinWatchPartyToken = useJoinWatchPartyToken(partyId, {
-    confirmed: joinConfirmed,
-    chosenMainDeviceId: joinChosenMainDeviceId,
-  });
+    // Leaving a party mid-film carries on from the source it was playing.
+    // (Starting a party on the source already playing changes nothing, so its player isn't reloaded.)
+    if (partyId && fileId && partySource) {
+      setPick((current) =>
+        current.fileId === fileId && current.chosen === partySource ? current : { ...NO_PICK, fileId, chosen: partySource },
+      );
+    }
+  }, [partyId, fileId, partySource]);
   const updateWatchPartyState = useUpdateWatchPartyState(partyId);
   const endWatchParty = useEndWatchParty(partyId);
 
@@ -208,6 +224,9 @@ export default function WatchPage() {
   // specifically "this session may control playback," not just "this account owns the party."
   const isHost = (joinedTokenData?.isHost ?? party?.hostUserId === user?.userId) && deviceRole === "main";
   const syncEnabled = !!partyId && video?.seekMode === "native";
+  // A party on another site's player. Campfire can hear that player but not command it, so the
+  // party is "follow along" (lib/partyFollow.ts, PartyFollowBar) instead of synced.
+  const following = !!partyId && !!party && (player?.kind === "frame" || player?.kind === "embed");
 
   // Backend-authoritative roster (who's allowed to do what), kept live via the "watch-party-control"
   // data-channel push (see handleDataReceived below) with this query's own refetch as a fallback —
@@ -246,6 +265,34 @@ export default function WatchPage() {
   useEffect(() => {
     controllerIdentitiesRef.current = controllerIdentities;
   }, [controllerIdentities]);
+  // The roster is first asked for before this device has joined, so it comes back without it: ask
+  // again once it has, or a host would wait for the next refetch to be given its own controls.
+  useEffect(() => {
+    if (joinedTokenData && partyId) queryClient.invalidateQueries({ queryKey: ["watch-party-participants", partyId] });
+  }, [joinedTokenData, partyId, queryClient]);
+  // Following along, one device's player is the party's clock: this one, to begin with, when the
+  // roster says so (the host's main device).
+  const defaultLeads =
+    following &&
+    !!joinedTokenData &&
+    followLeader(backendParticipants, party?.hostParticipantIdentity ?? null) === joinedTokenData.participantIdentity;
+  const followOthers = useMemo(
+    () =>
+      participants
+        .filter((p) => !p.isLocal && backendByIdentity.get(p.identity)?.deviceRole !== "companion")
+        .map(({ identity, name }) => ({ identity, name })),
+    [participants, backendByIdentity],
+  );
+  // The frame player's announcements go to the party's bar through this; the countdown's digits
+  // are drawn into an element over the player.
+  const followSink = useRef<((update: FrameUpdate) => void) | null>(null);
+  const [followOverlay, setFollowOverlay] = useState<HTMLDivElement | null>(null);
+  // Where a frame's player starts in a party, per party, title and source: where the party was on
+  // coming in (not for whoever started it from a player already running), or where "Jump to" asked.
+  const createdHere = useRef<string | null>(null);
+  const joinAt = useRef<{ key: string; at: number | null } | null>(null);
+  const [jump, setJump] = useState<{ key: string; at: number } | null>(null);
+  const followBeats = useRef(2);
 
   // Join / control-change toasts — diffs each new roster snapshot against the previous one. Mirrors
   // apps/mobile/lib/widgets/watch_party_overlay.dart's `_diffParticipantsForToasts`.
@@ -342,9 +389,15 @@ export default function WatchPage() {
   }, [fileId, navigate, party, partyId]);
 
   useEffect(() => {
-    if (!party || canControlPlayback) return;
+    if (!party) return;
+    if (canControlPlayback) {
+      // Following along, a device with control still has to learn where the party is on coming in;
+      // after that its own announcements and the others' keep it current.
+      if (following) setIncomingSyncState((current) => current ?? toSyncState(party));
+      return;
+    }
     setIncomingSyncState(toSyncState(party));
-  }, [canControlPlayback, party]);
+  }, [canControlPlayback, following, party]);
 
   useEffect(() => {
     const tokenData = joinedTokenData;
@@ -398,12 +451,28 @@ export default function WatchPage() {
       try {
         const parsed = JSON.parse(new TextDecoder().decode(payload));
         if (!isSyncState(parsed)) return;
-        // The party moved to another title (the leader went to the next episode) — follow it.
-        if (typeof parsed.fileId === "string" && parsed.fileId && parsed.fileId !== fileIdRef.current) {
-          navigate(`/watch/${parsed.fileId}?party=${partyId}`, { replace: true });
-          return;
+        // What the party plays, and from where, travels with its state. Our copy of the party is
+        // kept in step, or the page would send us straight back to where it was.
+        const movedTo = typeof parsed.fileId === "string" && parsed.fileId ? parsed.fileId : null;
+        const newSource = parsed.source === undefined ? undefined : parsed.source || null;
+        const known = queryClient.getQueryData<WatchParty>(["watch-party", partyId]);
+        if (
+          known &&
+          ((movedTo && movedTo !== known.fileId) || (newSource !== undefined && newSource !== (known.source ?? null)))
+        ) {
+          queryClient.setQueryData<WatchParty>(["watch-party", partyId], {
+            ...known,
+            fileId: movedTo ?? known.fileId,
+            source: newSource === undefined ? known.source : newSource,
+            playing: parsed.playing,
+            positionSeconds: parsed.positionSeconds,
+            effectivePositionSeconds: parsed.positionSeconds,
+            playbackRate: parsed.playbackRate,
+          });
         }
         setIncomingSyncState({ ...parsed, receivedAtMs: Date.now(), self: false });
+        // The party moved to another title (the leader went to the next episode) — follow it.
+        if (movedTo && movedTo !== fileIdRef.current) navigate(`/watch/${movedTo}?party=${partyId}`, { replace: true });
       } catch {
         // Ignore non-sync payloads.
       }
@@ -477,7 +546,13 @@ export default function WatchPage() {
   const handleCreateParty = async () => {
     if (!video) return;
     setPartyNotice(null);
-    const created = await createWatchParty.mutateAsync({ fileId: video.fileId, title: video.title });
+    const created = await createWatchParty.mutateAsync({
+      fileId: video.fileId,
+      title: video.title,
+      // Started from another site's player: the party plays there, following along.
+      source: player?.kind === "frame" || player?.kind === "embed" ? player.id : null,
+    });
+    createdHere.current = created.id;
     setSearchParams({ party: created.id });
   };
 
@@ -552,9 +627,59 @@ export default function WatchPage() {
     [canControlPlayback, partyId, updateWatchPartyState],
   );
 
-  // A bad/expired party code 404s both queries — without this, the UI just sits on "Joining
-  // party room..." forever with the invalid code still shown in the badge, no explanation.
-  const partyLoadFailed = !!partyId && (watchParty.isError || joinWatchPartyToken.isError);
+  // Following along: what this device's player is doing becomes the party's state. Every action,
+  // and every third heartbeat, also goes to the server, which is where a late joiner starts from.
+  const announceFollow = useCallback(
+    (now: { playing: boolean; positionSeconds: number }, kind: "action" | "heartbeat") => {
+      if (!partyId) return;
+      const state: WatchPartySyncState = {
+        type: "sync-state",
+        kind,
+        playing: now.playing,
+        positionSeconds: now.positionSeconds,
+        playbackRate: 1,
+        updatedAt: new Date().toISOString(),
+        fileId: fileIdRef.current ?? null,
+      };
+      setIncomingSyncState({ ...state, receivedAtMs: Date.now(), self: true });
+      if (kind === "action" || ++followBeats.current >= 3) {
+        followBeats.current = 0;
+        updateWatchPartyState.mutateAsync({ playing: now.playing, positionSeconds: now.positionSeconds, playbackRate: 1 }).catch(() => {});
+      }
+      roomRef.current?.localParticipant
+        .publishData(new TextEncoder().encode(JSON.stringify(state)), { reliable: kind === "action", topic: "watch-party-sync" })
+        .catch(() => {});
+    },
+    [partyId, updateWatchPartyState],
+  );
+
+  // Following along, the party goes to the next episode, or to another source, when someone with
+  // control takes it there: the server's copy first, then everyone in the room.
+  const movePartyTo = async (to: { fileId?: string; source?: string }) => {
+    if (!partyId || !canControlPlayback) return;
+    const moved = await updateWatchPartyState
+      .mutateAsync({ playing: false, positionSeconds: 0, playbackRate: 1, ...to })
+      .catch(() => null);
+    if (!moved) {
+      pushToast("Couldn't move the party. Try again.");
+      return;
+    }
+    const state: WatchPartySyncState = {
+      type: "sync-state",
+      kind: "action",
+      playing: false,
+      positionSeconds: 0,
+      playbackRate: 1,
+      updatedAt: moved.updatedAt,
+      fileId: moved.fileId,
+      source: moved.source ?? null,
+    };
+    setIncomingSyncState({ ...state, receivedAtMs: Date.now(), self: true });
+    roomRef.current?.localParticipant
+      .publishData(new TextEncoder().encode(JSON.stringify(state)), { reliable: true, topic: "watch-party-sync" })
+      .catch(() => {});
+    if (to.fileId) navigate(`/watch/${to.fileId}?party=${partyId}`, { replace: true });
+  };
 
   const watchPartySyncProp = useMemo(
     () =>
@@ -582,7 +707,14 @@ export default function WatchPage() {
 
   const sourceName = sources.find((source) => source.id === selected)?.name ?? "that source";
   const fullTitle = [video.seriesTitle, video.title].filter(Boolean).join(": ");
-  const frameStartAt = picked.startAt ?? video.initialPositionSeconds;
+  /** Playing in another site's player, where a party follows along. */
+  const followable = player?.kind === "frame" || player?.kind === "embed";
+  const followKey = following ? `${partyId}:${video.fileId}:${selected}` : null;
+  if (followKey && party && joinAt.current?.key !== followKey) {
+    joinAt.current = { key: followKey, at: createdHere.current === partyId ? null : party.effectivePositionSeconds };
+  }
+  const followStart = followKey ? (jump?.key === followKey ? jump.at : (joinAt.current?.at ?? null)) : null;
+  const frameStartAt = followStart ?? picked.startAt ?? video.initialPositionSeconds;
   // What every one of our own players takes, whichever source it plays from.
   const playerProps = {
     fileId: video.fileId,
@@ -623,7 +755,7 @@ export default function WatchPage() {
     <div className={`w-full flex-1 ${PAGE_X} py-6`}>
       <WatchPartyToastStack toasts={toasts} />
 
-      <PartyRoomProvider room={partyId && !partyLoadFailed ? room : null}>
+      <PartyRoomProvider room={partyId && !partyLoadFailed ? room : null} steady={followable}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
           <div className="relative min-w-0 flex-1">
             {/* Only browser-native formats play here; everything else (MKV, or anything that would
@@ -637,48 +769,90 @@ export default function WatchPage() {
                 failed={selected === null ? null : { id: selected, name: sourceName }}
                 onSelect={(id) => selectPlayer(id, null)}
               />
+            ) : partyId && selected === null ? (
+              <div className="skeleton aspect-video w-full rounded-2xl" />
+            ) : partyId && selected !== "drive" && !player ? (
+              <div className="grid aspect-video w-full place-items-center rounded-2xl border border-divider bg-surface p-6 text-center">
+                <div>
+                  <p className="text-lg font-semibold text-white">This party is playing from a source that isn't available here</p>
+                  <p className="mt-1 text-sm text-text-secondary">Ask whoever started it to play it from another one.</p>
+                </div>
+              </div>
             ) : player?.kind === "embed" || player?.kind === "frame" ? (
-              <EmbedPlayer
-                key={`${video.fileId}-${player.id}`}
-                url={player.kind === "frame" ? zoryvaUrlAt(player.url, frameStartAt) : player.url}
-                frame={player.kind === "frame" ? player.frame : undefined}
-                name={player.name}
-                title={video.title ?? "Video"}
-                nextFileId={video.nextFileId}
-                others={sources.filter((source) => source.id !== player.id)}
-                onSelect={(id) => {
-                  const last = zoryvaProgressRef.current;
-                  selectPlayer(id, last?.fileId === video.fileId ? last.positionSeconds : null);
-                }}
-                onFailed={() => playerFailed(player.id, null)}
-                onExit={() => {
-                  const last = zoryvaProgressRef.current;
-                  if (last?.fileId === video.fileId) {
-                    apiPostKeepalive("/api/progress", {
+              <>
+                <EmbedPlayer
+                  key={`${video.fileId}-${player.id}`}
+                  url={player.kind === "frame" ? zoryvaUrlAt(player.url, frameStartAt) : player.url}
+                  frame={player.kind === "frame" ? player.frame : undefined}
+                  name={player.name}
+                  title={video.title ?? "Video"}
+                  // In a party the next episode and a change of source are the whole party's, so only
+                  // someone with control is offered them.
+                  nextFileId={following && !canControlPlayback ? null : video.nextFileId}
+                  onNext={following && video.nextFileId ? () => movePartyTo({ fileId: video.nextFileId! }) : undefined}
+                  overlayRef={following ? setFollowOverlay : undefined}
+                  others={following && !canControlPlayback ? [] : sources.filter((source) => source.id !== player.id)}
+                  onSelect={(id) => {
+                    if (following) {
+                      movePartyTo({ source: id });
+                      return;
+                    }
+                    const last = zoryvaProgressRef.current;
+                    selectPlayer(id, last?.fileId === video.fileId ? last.positionSeconds : null);
+                  }}
+                  onFailed={() => (following ? pushToast(`${player.name} isn't loading here`) : playerFailed(player.id, null))}
+                  onExit={() => {
+                    const last = zoryvaProgressRef.current;
+                    if (last?.fileId === video.fileId) {
+                      apiPostKeepalive("/api/progress", {
+                        fileId: video.fileId,
+                        parentFolderId: video.parentFolderId,
+                        positionSeconds: last.positionSeconds,
+                        durationSeconds: last.durationSeconds,
+                      });
+                    }
+                    navigate(video.backHref);
+                  }}
+                  onProgress={(progress) => {
+                    followSink.current?.(progress);
+                    if (!["timeupdate", "pause", "seeked", "ended"].includes(progress.event) || progress.duration <= 0) return;
+                    const payload = {
                       fileId: video.fileId,
                       parentFolderId: video.parentFolderId,
-                      positionSeconds: last.positionSeconds,
-                      durationSeconds: last.durationSeconds,
-                    });
-                  }
-                  navigate(video.backHref);
-                }}
-                onProgress={(progress) => {
-                  if (!["timeupdate", "pause", "seeked", "ended"].includes(progress.event) || progress.duration <= 0) return;
-                  const payload = {
-                    fileId: video.fileId,
-                    parentFolderId: video.parentFolderId,
-                    positionSeconds: progress.currentTime,
-                    durationSeconds: progress.duration,
-                  };
-                  zoryvaProgressRef.current = {
-                    fileId: video.fileId,
-                    positionSeconds: progress.currentTime,
-                    durationSeconds: progress.duration,
-                  };
-                  apiPost("/api/progress", payload).catch(() => {});
-                }}
-              />
+                      positionSeconds: progress.currentTime,
+                      durationSeconds: progress.duration,
+                    };
+                    zoryvaProgressRef.current = {
+                      fileId: video.fileId,
+                      positionSeconds: progress.currentTime,
+                      durationSeconds: progress.duration,
+                    };
+                    apiPost("/api/progress", payload).catch(() => {});
+                  }}
+                />
+                {following && followKey && (
+                  <PartyFollowBar
+                    key={followKey}
+                    room={room}
+                    sourceName={player.name}
+                    announces={player.kind === "frame" && frameAnnounces(player.url)}
+                    canControl={canControlPlayback}
+                    defaultLeads={defaultLeads}
+                    partyState={incomingSyncState}
+                    controllers={controllerIdentities}
+                    others={followOthers}
+                    sink={followSink}
+                    overlay={followOverlay}
+                    announce={announceFollow}
+                    onCatchUp={
+                      player.kind === "frame" && zoryvaUrlAt(player.url, 60) !== player.url
+                        ? (at) => setJump({ key: followKey, at })
+                        : null
+                    }
+                    onNotice={pushToast}
+                  />
+                )}
+              </>
             ) : player?.kind === "stream" ? (
               <StreamPlayer
                 key={`${video.fileId}-${player.id}`}
@@ -721,7 +895,7 @@ export default function WatchPage() {
               onToggleCollapsed={() => setPanelCollapsed((value) => !value)}
               room={room}
               connectionState={connectionState}
-              syncEnabled={syncEnabled}
+              syncEnabled={syncEnabled || following}
               micEnabled={micEnabled}
               audioReady={audioReady}
               cameraEnabled={cameraEnabled}
@@ -755,15 +929,21 @@ export default function WatchPage() {
       {!video.episode && <Trailer tmdb={video.tmdb} className="mt-6" />}
 
       <section
-        hidden={asTitle || failedHere || player?.kind !== "drive"}
+        // A party can be started on the library's own file (real sync) or on another site's player
+        // (follow along); once in one, this stays, since it's also the way out.
+        hidden={!partyId && (failedHere || !(player?.kind === "drive" ? !asTitle : followable))}
         className="mt-6 rounded-2xl border border-divider bg-surface p-4"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-2xl">
             <p className="text-xs uppercase tracking-[0.25em] text-white/45">Watch Party</p>
-            <h2 className="mt-1 text-xl font-semibold text-white">Watch together with voice chat and synced playback</h2>
+            <h2 className="mt-1 text-xl font-semibold text-white">
+              {followable ? `Watch together from ${player?.name}` : "Watch together with voice chat and synced playback"}
+            </h2>
             <p className="mt-2 text-sm text-white/60">
-              Invite people into this room, talk over LiveKit, and keep native-mode playback aligned.
+              {followable
+                ? "Invite people into this room and talk over LiveKit. Campfire can't press play in this player, so it shows everyone where the party is and counts you all in together."
+                : "Invite people into this room, talk over LiveKit, and keep native-mode playback aligned."}
             </p>
             {partyNotice && (
               <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
@@ -929,8 +1109,20 @@ export default function WatchPage() {
 
 /** Only mounts the LiveKit room context (and its single audio renderer) once, for whichever of the
  * video's floating camera strip / the side panel's chat happen to need it — avoids double-mounting
- * RoomAudioRenderer across the two. */
-function PartyRoomProvider({ room, children }: { room: Room | null; children: ReactNode }) {
+ * RoomAudioRenderer across the two.
+ *
+ * With `steady` the page under it is the same tree with a room or without one, so the player isn't
+ * taken down and put back when the room arrives: another site's player would load again from the
+ * start. (Without it the library's own player is remounted on joining, as it always was.) */
+function PartyRoomProvider({ room, steady, children }: { room: Room | null; steady: boolean; children: ReactNode }) {
+  if (steady) {
+    return (
+      <RoomContext.Provider value={room ?? undefined}>
+        {room && <RoomAudioRenderer />}
+        {children}
+      </RoomContext.Provider>
+    );
+  }
   if (!room) return <>{children}</>;
   return (
     <RoomContext.Provider value={room}>

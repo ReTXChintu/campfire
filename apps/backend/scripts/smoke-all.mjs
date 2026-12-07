@@ -5,6 +5,8 @@
 //
 //   npm run smoke -w @campfire/backend [-- path/to/.env] [-- --only auth,play]
 //
+// (smoke-follow has a second part, --browser, that needs Chrome: also by hand.)
+//
 // Not here, because they reach real services: smoke-tracks (Drive files), smoke-embeds and
 // smoke-sources (the video hosts), smoke-party (a running backend and LiveKit), smoke-trickplay
 // (ffmpeg). Run those by hand.
@@ -12,7 +14,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 
-const TESTS = ["auth", "requests", "artwork", "feed", "opinions", "play", "anilist", "notifications", "tracking", "agelimit", "trakt"];
+const TESTS = ["auth", "requests", "artwork", "feed", "opinions", "play", "anilist", "notifications", "tracking", "agelimit", "trakt", "follow"];
 
 const args = process.argv.slice(2);
 const onlyAt = args.indexOf("--only");

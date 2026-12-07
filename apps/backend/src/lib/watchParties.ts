@@ -9,6 +9,12 @@ export type WatchPartyDoc = {
   code: string;
   roomName: string;
   fileId: string;
+  // Where everyone plays it from: null is the library's own file, which Campfire's player keeps in
+  // real sync. Anything else is a player's id from `GET /api/video`'s `players` (another site's
+  // player in a frame), which Campfire can hear but not command: there the party is "follow
+  // along" — the leader's player sets the clock and everyone else is told how far off they are.
+  // Absent on parties from before this.
+  source?: string | null;
   title: string | null;
   hostUserId: string;
   hostParticipantIdentity: string;
@@ -40,6 +46,7 @@ export type WatchPartySnapshot = {
   id: string;
   roomName: string;
   fileId: string;
+  source: string | null;
   title: string | null;
   hostUserId: string;
   hostParticipantIdentity: string;
@@ -89,10 +96,20 @@ async function generateUniqueCode(): Promise<string> {
   throw new Error("Failed to generate a unique watch party code");
 }
 
+/** undefined = "not sent, leave alone"; null (or "drive") = the library's own file; otherwise a
+ * player's id. Throws on anything that couldn't be one. */
+export function parsePartySource(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "" || value === "drive") return null;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_:.-]{1,100}$/.test(value)) throw new Error("Invalid source");
+  return value;
+}
+
 export async function createWatchParty(input: {
   fileId: string;
   title: string | null;
   hostUserId: string;
+  source?: string | null;
 }): Promise<WatchPartyDoc> {
   const col = await collection();
 
@@ -100,7 +117,13 @@ export async function createWatchParty(input: {
   // otherwise clicking "Start Watch Party" again (e.g. after a refresh dropped the party code)
   // orphans the original room, stranding anyone still connected to it.
   const existing = await col.findOne({ fileId: input.fileId, hostUserId: input.hostUserId, endedAt: null });
-  if (existing) return existing;
+  if (existing) {
+    // Started again from another source: the party moves there, it isn't a second party.
+    const source = input.source ?? null;
+    if ((existing.source ?? null) === source) return existing;
+    await col.updateOne({ _id: existing._id }, { $set: { source, updatedAt: new Date() } });
+    return { ...existing, source };
+  }
 
   const now = new Date();
   const doc: WatchPartyDoc = {
@@ -108,6 +131,7 @@ export async function createWatchParty(input: {
     code: await generateUniqueCode(),
     roomName: `watch-party-${randomUUID()}`,
     fileId: input.fileId,
+    source: input.source ?? null,
     title: input.title,
     hostUserId: input.hostUserId,
     hostParticipantIdentity: `host-${randomUUID()}`,
@@ -140,6 +164,7 @@ export async function updateWatchPartyState(
     positionSeconds: number;
     playbackRate?: number;
     fileId?: string;
+    source?: string | null;
     audioTrack?: PartyTrackChoice | null;
     subtitleTrack?: PartyTrackChoice | null;
   },
@@ -158,6 +183,8 @@ export async function updateWatchPartyState(
         // The party follows the controller onto the next episode — guests see the new fileId in
         // the next sync broadcast (or in join-token's snapshot) and open it themselves.
         ...(typeof input.fileId === "string" && input.fileId ? { fileId: input.fileId } : {}),
+        // The leader switched to another source (the first one wasn't working): everyone follows.
+        ...(input.source !== undefined ? { source: input.source } : {}),
         ...(input.audioTrack !== undefined ? { audioTrack: input.audioTrack } : {}),
         ...(input.subtitleTrack !== undefined ? { subtitleTrack: input.subtitleTrack } : {}),
       },
@@ -219,6 +246,7 @@ export function serializeWatchParty(party: WatchPartyDoc): WatchPartySnapshot {
     id: party.code,
     roomName: party.roomName,
     fileId: party.fileId,
+    source: party.source ?? null,
     title: party.title,
     hostUserId: party.hostUserId,
     hostParticipantIdentity: party.hostParticipantIdentity,

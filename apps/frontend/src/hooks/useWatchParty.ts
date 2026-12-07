@@ -17,7 +17,7 @@ export function useWatchParty(partyId: string | null) {
 export function useCreateWatchParty() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { fileId: string; title: string | null }) => {
+    mutationFn: async (input: { fileId: string; title: string | null; source?: string | null }) => {
       const data = await apiPost<{ party: WatchParty }>("/api/watch-parties", input);
       return data.party;
     },
@@ -43,6 +43,9 @@ export function useJoinWatchPartyToken(
         deviceId: getDeviceId(),
         deviceLabel: getDeviceLabel(),
         clientKind: "web",
+        // This client knows "follow along" parties (lib/partyFollow.ts); one that doesn't say so
+        // is told to update instead of being let into one.
+        follows: true,
         confirmed: options?.confirmed,
         chosenMainDeviceId: options?.chosenMainDeviceId,
       });
@@ -53,7 +56,14 @@ export function useJoinWatchPartyToken(
 export function useUpdateWatchPartyState(partyId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { playing: boolean; positionSeconds: number; playbackRate: number }) => {
+    mutationFn: async (input: {
+      playing: boolean;
+      positionSeconds: number;
+      playbackRate: number;
+      /** Moves the party to another title (the next episode) or another source. */
+      fileId?: string;
+      source?: string | null;
+    }) => {
       const data = await apiPatch<{ party: WatchParty }>(`/api/watch-parties/${partyId!}/state`, input, {
         "X-Watch-Party-Device-Id": getDeviceId(),
       });

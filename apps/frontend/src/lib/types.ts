@@ -404,6 +404,9 @@ export type WatchParty = {
   id: string;
   roomName: string;
   fileId: string;
+  /** The player everyone plays it from; null (or absent, from an older backend) is the library's own
+   * file. Anything else is a "follow along" party (lib/partyFollow.ts). */
+  source?: string | null;
   title: string | null;
   hostUserId: string;
   hostParticipantIdentity: string;
@@ -466,6 +469,8 @@ export type WatchPartySyncState = {
   kind?: "action" | "heartbeat" | "snapshot";
   serverTimeMs?: number;
   fileId?: string | null;
+  // The party's source, when the sender is moving it to another one; absent means no change.
+  source?: string | null;
   // Local-only: when this state arrived here. Elapsed time is measured from arrival, never from
   // the sender's clock, which may be seconds off from ours.
   receivedAtMs?: number;
