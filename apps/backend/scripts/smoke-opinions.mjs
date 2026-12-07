@@ -52,6 +52,7 @@ const mock = createServer((req, res) => {
   if (url.pathname.startsWith("/genre/")) return json(200, { genres: Object.entries(GENRES).map(([id, name]) => ({ id: Number(id), name })) });
   const rec = url.pathname.match(/^\/((?:movie|tv)\/\d+)\/recommendations$/);
   if (rec) return json(200, { results: RECOMMENDED[rec[1]] ?? [] });
+  if (url.pathname === "/movie/101") return json(200, { id: 101, title: "Library Action", poster_path: "/p101.jpg", release_date: "2001-05-01", genres: [{ id: 28, name: "Action" }] });
   if (url.pathname === "/movie/900") return json(200, { id: 900, title: "Elsewhere", genres: [{ id: 28, name: "Action" }], credits: { cast: [{ name: "Ann Lead", order: 0 }] } });
   return json(404, {});
 }).listen(MOCK_PORT);
@@ -241,6 +242,36 @@ try {
   await set("movie/901", { rating: "like" });
   check("without TMDb, the library still works", (await forYou()).library.length > 0);
   tmdbDown = false;
+
+  // --- my list (lib/watchlist.ts) ---
+  const save = (token, type, id, on) => api(`/api/watchlist/${type}/${id}`, { token, method: "PUT", body: { saved: on } });
+  const list = async (token) => (await api("/api/watchlist", { token })).body.items;
+  check("the list starts empty", (await list(viewer)).length === 0);
+  check("it needs signing in", (await api("/api/watchlist")).status === 401);
+  check("saving needs true or false", (await api("/api/watchlist/movie/900", { token: viewer, method: "PUT", body: {} })).status === 400);
+  check("and a real kind of title", (await save(viewer, "person", "900", true)).status === 404);
+  check("a title outside the library is saved", (await save(viewer, "movie", "900", true)).status === 200);
+  check("so is one in it", (await save(viewer, "movie", "101", true)).status === 200);
+  let saved = await list(viewer);
+  check("newest first, with their cards", saved.length === 2 && saved[0].tmdbId === "101" && saved[1].title === "Elsewhere", saved);
+  check("the one in the library says so", saved[0].inLibrary?.id === "b" && saved[1].inLibrary === null, saved.map((m) => m.inLibrary));
+  check("saving twice keeps one", (await save(viewer, "movie", "900", true)).status === 200 && (await list(viewer)).length === 2);
+  check("another viewer's list is their own", (await list(other)).length === 0);
+  const suggestsC = async () => (await forYou()).library.some((t) => t.id === "c");
+  check("a library title is suggested", await suggestsC());
+  await save(viewer, "movie", "102", true);
+  check("but not once it's on the list", !(await suggestsC()), (await forYou()).library);
+  await save(viewer, "movie", "102", false);
+  check("and again once it's off", await suggestsC());
+  tmdbDown = true;
+  await save(viewer, "movie", "105", true);
+  check("a title saved while TMDb is down waits for its card", (await list(viewer)).length === 2);
+  tmdbDown = false;
+  check("and can be taken off", (await save(viewer, "movie", "105", false)).status === 200);
+  await save(viewer, "movie", "101", false);
+  saved = await list(viewer);
+  check("taking one off leaves the other", saved.length === 1 && saved[0].tmdbId === "900", saved);
+  await save(viewer, "movie", "900", false);
 
   // --- up next ---
   const suggested = async () => (await api("/api/video/a", { token: viewer })).body.suggestions.map((s) => s.fileId);

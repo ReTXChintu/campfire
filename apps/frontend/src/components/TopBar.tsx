@@ -13,6 +13,7 @@ const DESTINATIONS = [
   { to: "/", label: "Home" },
   { to: "/discover", label: "Library" },
   { to: "/explore", label: "Explore" },
+  { to: "/list", label: "My list" },
   // { to: "/music", label: "Music" }, // Music is switched off (see App.tsx).
   { to: "/requests", label: "Requests" },
 ];

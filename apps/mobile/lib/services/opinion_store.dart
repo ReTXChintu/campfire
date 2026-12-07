@@ -4,8 +4,9 @@ import 'api_client.dart';
 import 'watch_events.dart';
 
 /// What the viewer has watched, liked and disliked, and what that suggests (backend
-/// lib/opinions.ts, lib/forYou.ts; web apps/frontend/src/lib/opinions.ts). All of it is read at
-/// once, so any card can look itself up.
+/// lib/opinions.ts, lib/forYou.ts; web apps/frontend/src/lib/opinions.ts), and the titles they
+/// saved to watch later (My list: backend lib/watchlist.ts, web lib/watchlist.ts). All of it is
+/// read at once, so any card or button can look itself up.
 enum Rating { like, dislike }
 
 /// A film or a whole series. An episode is neither.
@@ -60,6 +61,81 @@ class OpinionStore extends ChangeNotifier {
 
   ForYou? get forYou => _forYou;
 
+  // ---- My list ----
+  List<TitleItem> _saved = const [];
+  final Set<String> _savedKeys = {};
+  final Map<String, int> _savePending = {};
+  bool _listAvailable = true;
+
+  /// The viewer's list, newest first.
+  List<TitleItem> get saved => _saved;
+
+  /// False against a server from before My list: its button and row are left out.
+  bool get listAvailable => _listAvailable;
+
+  bool isSaved(String type, String id) => _savedKeys.contains('$type:$id');
+
+  Future<void> _loadSaved() async {
+    try {
+      final data = await ApiClient.get('/api/watchlist') as Map<String, dynamic>;
+      final items = [for (final e in (data['items'] as List? ?? const [])) ?TitleItem.tryParse(e)];
+      final keep = _savedKeys.where((key) => _savePending.containsKey(key)).toSet();
+      _saved = items;
+      _savedKeys
+        ..clear()
+        ..addAll(items.map((t) => '${t.tmdbType}:${t.tmdbId}'))
+        ..addAll(keep);
+      // One taken off a moment ago stays off until the server has heard.
+      _savedKeys.removeWhere((key) => _savePending.containsKey(key) && !keep.contains(key));
+      _listAvailable = true;
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (e.status == 404) {
+        _listAvailable = false;
+        notifyListeners();
+      }
+    } catch (_) {
+      // The row just isn't there; the next change still saves.
+    }
+  }
+
+  /// Puts a title on the list or takes it off. Shown right away, and put back if the server
+  /// doesn't take it; throws then, so the caller can say so.
+  Future<void> setSaved(String type, String id, bool saved) async {
+    final key = '$type:$id';
+    final before = _savedKeys.contains(key);
+    if (saved) {
+      _savedKeys.add(key);
+    } else {
+      _savedKeys.remove(key);
+      _saved = [for (final t in _saved) if ('${t.tmdbType}:${t.tmdbId}' != key) t];
+    }
+    _savePending[key] = (_savePending[key] ?? 0) + 1;
+    notifyListeners();
+    try {
+      await ApiClient.put('/api/watchlist/$type/$id', {'saved': saved});
+    } catch (e) {
+      if (before) {
+        _savedKeys.add(key);
+      } else {
+        _savedKeys.remove(key);
+      }
+      notifyListeners();
+      rethrow;
+    } finally {
+      final left = (_savePending[key] ?? 1) - 1;
+      if (left <= 0) {
+        _savePending.remove(key);
+      } else {
+        _savePending[key] = left;
+      }
+    }
+    if (_savePending.isEmpty) {
+      await _loadSaved();
+      loadForYou(force: true);
+    }
+  }
+
   Opinion? opinionOf(String type, String id) => _byKey['$type:$id'];
 
   Future<void> ensureLoaded() async {
@@ -85,6 +161,7 @@ class OpinionStore extends ChangeNotifier {
       _loading = false;
     }
     if (_forYou != null) loadForYou(force: true);
+    await _loadSaved();
   }
 
   Future<void> loadForYou({bool force = false}) async {

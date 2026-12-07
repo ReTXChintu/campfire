@@ -29,6 +29,7 @@ const ExplorePage = lazyRoute(() => import("./routes/ExplorePage"));
 const SettingsPage = lazyRoute(() => import("./routes/SettingsPage"));
 const LinkDevicePage = lazyRoute(() => import("./routes/LinkDevicePage"));
 const PlayPage = lazyRoute(() => import("./routes/PlayPage"));
+const MyListPage = lazyRoute(() => import("./routes/MyListPage"));
 const SectionPage = lazyRoute(() => import("./routes/SectionPage"));
 const TitlePage = lazyRoute(() => import("./routes/TitlePage"));
 const ResetPasswordPage = lazyRoute(() => import("./routes/ResetPasswordPage"));
@@ -153,6 +154,14 @@ export default function App() {
             }
           />
           */}
+          <Route
+            path="/list"
+            element={
+              <ProtectedRoute>
+                <MyListPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/requests"
             element={

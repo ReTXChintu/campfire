@@ -3,6 +3,7 @@ import { listPublishedFoldersByParent } from "./catalogFolders";
 import { listPublishedVideosByParent } from "./catalogVideos";
 import { buildRow, discover, genreNames, tmdbTitleFacts, tmdbRecommendations, type ExploreItem } from "./explore";
 import { titleKey, viewerTitles, type TitleType } from "./opinions";
+import { savedKeys } from "./watchlist";
 import type { CatalogArtwork } from "./artwork";
 import { hasTaste, tasteFilters, TASTE_GENRES, type Taste } from "./taste";
 import { getUserById } from "./users";
@@ -23,6 +24,8 @@ import { getUserById } from "./users";
 const LIKE = 3;
 const WATCHED = 1;
 const STARTED = 0.5;
+/** Saved to watch later: more than a start, less than having watched it (so never a "because you watched"). */
+const SAVED = 0.75;
 const DISLIKE = -3;
 /** Titles outside the library need a (cached) TMDb call each to know their genres and cast. */
 const MAX_OUTSIDE_FACTS = 24;
@@ -72,7 +75,7 @@ function affinities(entries: { values: string[]; weight: number }[]): Map<string
 }
 
 async function viewerSignals(userId: string) {
-  const { opinions, played } = await viewerTitles(userId);
+  const [{ opinions, played }, saved] = await Promise.all([viewerTitles(userId), savedKeys(userId)]);
   const signals: Signal[] = [];
   for (const [key, o] of opinions) {
     const weight = o.rating === "like" ? LIKE : o.rating === "dislike" ? DISLIKE : o.watched ? WATCHED : 0;
@@ -81,13 +84,20 @@ async function viewerSignals(userId: string) {
   for (const [key, p] of played) {
     if (!opinions.has(key)) signals.push({ key, type: p.type, id: p.id, weight: STARTED, at: p.at });
   }
+  // On their list (lib/watchlist.ts): interest, short of having watched it.
+  const epoch = new Date(0);
+  for (const key of saved) {
+    if (opinions.has(key) || played.has(key)) continue;
+    const [type, id] = key.split(":") as [TitleType, string];
+    signals.push({ key, type, id, weight: SAVED, at: epoch });
+  }
   // The strongest feelings first, the latest of those first.
   signals.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight) || b.at.getTime() - a.at.getTime());
-  return { signals, settled: new Set([...opinions].filter(([, o]) => o.watched || o.rating).map(([k]) => k)), played };
+  return { signals, settled: new Set([...opinions].filter(([, o]) => o.watched || o.rating).map(([k]) => k)), played, saved };
 }
 
 export async function forYou(userId: string): Promise<ForYou> {
-  const [{ signals, settled, played }, user] = await Promise.all([viewerSignals(userId), getUserById(userId)]);
+  const [{ signals, settled, played, saved }, user] = await Promise.all([viewerSignals(userId), getUserById(userId)]);
   const taste = hasTaste(user?.taste) ? user.taste : null;
   if (!signals.some((s) => s.weight > 0) && !taste?.genres.length && !taste?.languages.length) {
     return { ready: false, library: [], explore: [] };
@@ -155,7 +165,8 @@ export async function forYou(userId: string): Promise<ForYou> {
   const best = <T extends { taste: number; total: number }>(list: T[]) =>
     // What the viewer tends to dislike isn't a suggestion, however well rated.
     list.filter((c) => c.taste > 0).sort((a, b) => b.total - a.total).slice(0, LIST_SIZE);
-  const isNew = (key: string) => !settled.has(key) && !played.has(key);
+  // Nothing they've seen, rated or started, and nothing already on their list.
+  const isNew = (key: string) => !settled.has(key) && !played.has(key) && !saved.has(key);
 
   const seen = new Set<string>();
   const library = best(

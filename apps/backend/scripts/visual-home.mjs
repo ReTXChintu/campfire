@@ -16,6 +16,7 @@
 // --music takes only Music: its home once the first build is done (desktop, phone), a search, an
 // album, an artist, and the player bar with a song playing.
 // --taste takes only the taste question (desktop, phone), Home after answering it, and its Settings panel.
+// --list takes only My list: Home's row, the list's own page (desktop, phone) and the button in a title's panel.
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -38,6 +39,7 @@ const EPISODES_ONLY = process.argv.includes("--episodes");
 const SEARCH_ONLY = process.argv.includes("--search");
 const TASTE_ONLY = process.argv.includes("--taste");
 const MUSIC_ONLY = process.argv.includes("--music");
+const LIST_ONLY = process.argv.includes("--list");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -234,6 +236,27 @@ try {
       then: `document.querySelector('main [role=button][aria-label^="Play"]')?.click()`,
     });
     throw Object.assign(new Error("music only"), { done: true });
+  }
+  if (LIST_ONLY) {
+    const put = (path, body) =>
+      fetch(`http://127.0.0.1:${API_PORT}${path}`, {
+        method: "PUT",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    // Answered already, so Home doesn't ask for a taste over the row.
+    await put("/auth/me/taste", { genres: [], languages: [], services: [] });
+    for (const [type, id] of [["movie", "603"], ["tv", "1396"], ["movie", "27205"], ["tv", "66732"], ["movie", "496243"], ["tv", "94605"]]) {
+      await put(`/api/watchlist/${type}/${id}`, { saved: true });
+    }
+    await shot("list-home", 1440, 900, { path: "/", scrollY: 760, settle: 12000 });
+    await shot("list-page", 1440, 900, { path: "/list" });
+    await shot("list-page-phone", 390, 844, { path: "/list" });
+    await shot("list-button", 1440, 900, { path: "/list?title=movie-603" });
+    await shot("list-button-phone", 390, 844, { path: "/list?title=movie-603" });
+    await put("/api/watchlist/movie/603", { saved: false });
+    await shot("list-button-off", 1440, 900, { path: "/list?title=movie-603" });
+    throw Object.assign(new Error("list only"), { done: true });
   }
   if (TASTE_ONLY) {
     // The local copy's admin has never been asked, so Home asks.

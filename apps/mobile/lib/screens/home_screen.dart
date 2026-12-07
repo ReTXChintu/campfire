@@ -225,6 +225,11 @@ class _HomeScreenState extends State<HomeScreen> {
         : const <SpotlightSlide>[];
     final continueItems = data?.continueWatching.map((e) => e.item).toList() ?? const <CatalogListItem>[];
     final continueProgress = {for (final e in data?.continueWatching ?? const <ContinueWatchingEntry>[]) e.progress.fileId: e.progress};
+    // My list (services/opinion_store.dart), narrowed to films or series with the rest of Home.
+    final myList = [
+      for (final t in context.select<OpinionStore, List<TitleItem>>((s) => s.saved))
+        if (_kind == 'all' || t.tmdbType == _kind) t,
+    ];
 
     final mine = data == null
         ? const <CatalogListItem>[]
@@ -259,6 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _Chips(kind: _kind, onKind: _setKind, gutter: gutter),
         if (continueItems.isNotEmpty)
           MediaRail(title: 'Continue Watching', items: continueItems, progressByFileId: continueProgress),
+        if (myList.isNotEmpty) TitleRail(title: 'My list', eyebrow: 'Saved to watch later', items: myList),
         if (_kind == 'all' && data != null && !data.empty)
           ForYouRails(items: store.allItems, progressByFileId: store.progressByFileId),
         for (final (i, section) in sections.indexed) ...[

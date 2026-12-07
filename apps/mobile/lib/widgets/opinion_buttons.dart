@@ -3,9 +3,9 @@ import 'package:provider/provider.dart';
 import '../services/opinion_store.dart';
 import '../theme/app_theme.dart';
 
-/// Watched it, liked it, didn't: for a film or a whole series, whether or not it's in the library
-/// (web apps/frontend/src/components/OpinionButtons.tsx). What's set here shapes Home's For you
-/// rows. Nothing for an episode or a title TMDb doesn't have — pass a null [type]/[id].
+/// Save it for later, watched it, liked it, didn't: for a film or a whole series, whether or not
+/// it's in the library (web apps/frontend/src/components/OpinionButtons.tsx). What's set here
+/// shapes Home's For you rows; My list is its own row there. Nothing for an episode or a title TMDb doesn't have — pass a null [type]/[id].
 class OpinionButtons extends StatefulWidget {
   final String? type; // "movie" | "tv"
   final String? id;
@@ -45,6 +45,7 @@ class _OpinionButtonsState extends State<OpinionButtons> {
     final opinion = store.opinionOf(type, id);
     final watched = opinion?.watched ?? false;
     final rating = opinion?.rating;
+    final saved = store.isSaved(type, id);
 
     void rate(Rating value) => _save(() => rating == value
         ? store.set(type, id, clearRating: true)
@@ -58,6 +59,14 @@ class _OpinionButtonsState extends State<OpinionButtons> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            if (store.listAvailable)
+              _Toggle(
+                label: 'My list',
+                icon: saved ? Icons.check : Icons.add,
+                on: saved,
+                tone: AppColors.amber,
+                onTap: () => _save(() => store.setSaved(type, id, !saved)),
+              ),
             _Toggle(
               label: 'Watched',
               icon: Icons.check,

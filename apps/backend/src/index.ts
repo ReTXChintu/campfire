@@ -8,6 +8,7 @@ import { ensureIndexes as ensureDevicePairingIndexes } from "./lib/devicePairing
 import { ensureIndexes as ensureMediaRequestIndexes } from "./lib/mediaRequests";
 import { ensureIndexes as ensureSourceIndexes, startSourceSync } from "./lib/videoSources";
 import { ensureIndexes as ensureOpinionIndexes } from "./lib/opinions";
+import { ensureIndexes as ensureWatchlistIndexes } from "./lib/watchlist";
 import { ensureIndexes as ensureFeedIndexes } from "./lib/feed";
 // Music is switched off until a better source than 30-second previews turns up (lib/music.ts, routes/music.ts).
 // import { startMusicRefresh } from "./lib/music";
@@ -32,6 +33,7 @@ import exploreRoutes from "./routes/explore";
 import feedRoutes from "./routes/feed";
 import titleRoutes from "./routes/title";
 import opinionRoutes from "./routes/opinions";
+import watchlistRoutes from "./routes/watchlist";
 import sourceRoutes from "./routes/sources";
 import sourceStreamRoutes from "./routes/sourceStream";
 
@@ -78,6 +80,7 @@ app.use("/api/feed", feedRoutes);
 // app.use("/api/music", musicRoutes); // Music is switched off (see the import above).
 app.use("/api/title", titleRoutes);
 app.use("/api/opinions", opinionRoutes);
+app.use("/api/watchlist", watchlistRoutes);
 app.use("/api/sources", sourceRoutes);
 app.use("/api/source-stream", sourceStreamRoutes);
 
@@ -107,6 +110,7 @@ Promise.all([
   ensureMediaRequestIndexes(),
   ensureSourceIndexes(),
   ensureOpinionIndexes(),
+  ensureWatchlistIndexes(),
   ensureFeedIndexes(),
   ensureAnimeMapIndexes(),
 ])

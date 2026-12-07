@@ -9,6 +9,7 @@ import ExploreDetail from "../components/explore/ExploreDetail";
 import SpotlightCarousel from "../components/SpotlightCarousel";
 import Rail, { RailItem } from "../components/Rail";
 import ForYouRails from "../components/ForYouRails";
+import MyListRail from "../components/MyListRail";
 import VideoCard from "../components/VideoCard";
 import FolderCard from "../components/FolderCard";
 import { TasteWelcome } from "../components/TastePicker";
@@ -111,10 +112,12 @@ export default function HomePage() {
     );
   }
 
-  const personal = data && !data.empty && (
+  const hasLibrary = !!data && !data.empty;
+  const personal = (
     <>
-      <ContinueWatching data={data} />
-      {kind === "all" && <ForYouRails items={[...data.folders, ...data.videos]} onOpen={openItem} />}
+      {hasLibrary && <ContinueWatching data={data} />}
+      <MyListRail kind={kind} onOpen={openItem} />
+      {hasLibrary && kind === "all" && <ForYouRails items={[...data.folders, ...data.videos]} onOpen={openItem} />}
     </>
   );
   const mine = data ? (kind === "movie" ? data.videos : kind === "tv" ? data.folders : [...data.folders, ...data.videos]) : [];

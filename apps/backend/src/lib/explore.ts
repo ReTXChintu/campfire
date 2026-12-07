@@ -570,6 +570,26 @@ export async function isAnime(type: TmdbType, tmdbId: string): Promise<boolean> 
 
 export const billed = (raw: TmdbDetail) => (raw.credits?.cast ?? []).slice().sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 
+/** A title's card, as the rows have it, from the same cached answer as its panel. Null when TMDb
+ * doesn't know it or isn't answering. Used for things kept per viewer: their list (lib/watchlist.ts). */
+export async function titleCard(type: TmdbType, tmdbId: string): Promise<Omit<ExploreItem, "inLibrary"> | null> {
+  const raw = await rawDetail(type, tmdbId);
+  const title = (raw?.title || raw?.name || "").trim();
+  if (!raw || !title) return null;
+  return {
+    tmdbType: type,
+    tmdbId,
+    title,
+    year: yearOf(raw.release_date || raw.first_air_date),
+    rating: ratingOf(raw),
+    genres: (raw.genres ?? []).map((g) => g.name).slice(0, 3),
+    overview: raw.overview?.trim() || null,
+    posterUrl: image("w342", raw.poster_path),
+    backdropUrl: image("w1280", raw.backdrop_path),
+    services: [],
+  };
+}
+
 /** What suggestions compare a title by (lib/forYou.ts); from the same cached answer as its panel. */
 export async function tmdbTitleFacts(type: TmdbType, tmdbId: string) {
   const raw = await rawDetail(type, tmdbId);
