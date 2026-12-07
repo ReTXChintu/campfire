@@ -33,7 +33,8 @@ export function parseNetflixCsv(text: string): NetflixRow[] | null {
   let field = "";
   let row: string[] = [];
   let quoted = false;
-  const source = text.replace(/^﻿/, "");
+  // The file starts with a byte-order mark.
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
     if (quoted) {
