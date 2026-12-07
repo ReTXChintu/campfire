@@ -88,6 +88,37 @@ class _CampfireAppState extends State<CampfireApp> {
       );
     }
 
+    // A saved sign-in the server couldn't be asked about: wait here, signed in, until it can.
+    if (auth.status == AuthStatus.unreachable) {
+      return MaterialApp(
+        theme: AppTheme.dark,
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.cloud_off_outlined, size: 44, color: AppColors.textTertiary),
+                  const SizedBox(height: 14),
+                  Text("Can't reach Campfire", style: AppTheme.display(fontSize: 26), textAlign: TextAlign.center),
+                  const SizedBox(height: 6),
+                  const Text(
+                    "Check your connection and try again. You're still signed in.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 14, height: 1.4),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(onPressed: auth.retry, child: const Text('Try again')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     // Built once auth status first resolves, then reused — GoRouter shouldn't be recreated on
     // every AuthService notification (that would reset navigation state on every sign-in/out).
     _router ??= buildRouter(auth);

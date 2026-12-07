@@ -103,7 +103,10 @@ class CurrentUser {
   );
 }
 
-enum AuthStatus { unknown, signedOut, signedIn }
+/// `unreachable`: there's a saved sign-in but the server couldn't be asked about it (no connection,
+/// or the server is restarting). The sign-in is kept and the app offers to try again; it used to
+/// be thrown away, which signed people out whenever the app was opened without a connection.
+enum AuthStatus { unknown, signedOut, signedIn, unreachable }
 
 /// One seeded admin account plus open signup for everyone else — POST /auth/login and
 /// /auth/signup (both email+password) are the only ways in, same as the web app. `isAdmin` on
@@ -130,12 +133,36 @@ class AuthService extends ChangeNotifier {
       final data = await ApiClient.get('/auth/me') as Map<String, dynamic>;
       user = CurrentUser.fromJson(data);
       status = AuthStatus.signedIn;
+    } on ApiException catch (e) {
+      if (e.status == 401 || e.status == 403 || e.status == 404) {
+        // The server says this sign-in is no good (expired, the password changed, the account is
+        // gone): signed out, rather than an infinite loader.
+        await TokenStore.clear();
+        user = null;
+        status = AuthStatus.signedOut;
+      } else {
+        // The server is there but not well (a 5xx): the sign-in may still be good.
+        _keepSignIn();
+      }
     } catch (_) {
-      // Token missing/expired/rejected — fall back to signed-out rather than an infinite loader.
-      await TokenStore.clear();
-      status = AuthStatus.signedOut;
+      // No answer at all: no connection, or the server is down. That says nothing about the
+      // sign-in, so it's kept.
+      _keepSignIn();
     }
     notifyListeners();
+  }
+
+  /// The server couldn't be asked: someone already using the app carries on, and a fresh start
+  /// waits on "try again".
+  void _keepSignIn() {
+    status = user != null ? AuthStatus.signedIn : AuthStatus.unreachable;
+  }
+
+  /// Asks the server again after it couldn't be reached at start-up.
+  Future<void> retry() async {
+    status = AuthStatus.unknown;
+    notifyListeners();
+    await init();
   }
 
   Future<void> signIn(String email, String password) async {
