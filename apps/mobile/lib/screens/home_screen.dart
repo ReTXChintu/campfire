@@ -9,6 +9,7 @@ import '../models/feed.dart';
 import '../services/auth_service.dart';
 import '../services/library_store.dart';
 import '../services/opinion_store.dart';
+import '../services/tracking_store.dart';
 import '../services/title_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/notification_bell.dart';
@@ -101,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       context.read<LibraryStore>().ensureLoaded();
       context.read<OpinionStore>().ensureLoaded();
+      context.read<TrackingStore>().ensureLoaded();
       final auth = _auth = context.read<AuthService>();
       _tasteAt = auth.user?.taste?.at;
       auth.addListener(_onAuth);
@@ -227,6 +229,24 @@ class _HomeScreenState extends State<HomeScreen> {
         : const <SpotlightSlide>[];
     final continueItems = data?.continueWatching.map((e) => e.item).toList() ?? const <CatalogListItem>[];
     final continueProgress = {for (final e in data?.continueWatching ?? const <ContinueWatchingEntry>[]) e.progress.fileId: e.progress};
+    // Watching elsewhere (services/tracking_store.dart): where each is up to shows under its card.
+    final elsewhere = [
+      for (final t in context.select<TrackingStore, List<TrackedTitle>>((s) => s.items))
+        if (_kind == 'all' || t.item.tmdbType == _kind)
+          TitleItem(
+            tmdbType: t.item.tmdbType,
+            tmdbId: t.item.tmdbId,
+            title: t.item.title,
+            year: t.item.year,
+            rating: t.item.rating,
+            genres: t.item.genres,
+            overview: t.item.overview,
+            posterUrl: t.item.posterUrl,
+            backdropUrl: t.item.backdropUrl,
+            inLibrary: t.item.inLibrary,
+            reason: [t.line, ?t.service].join(' · '),
+          ),
+    ];
     // My list (services/opinion_store.dart), narrowed to films or series with the rest of Home.
     final myList = [
       for (final t in context.select<OpinionStore, List<TitleItem>>((s) => s.saved))
@@ -266,6 +286,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _Chips(kind: _kind, onKind: _setKind, gutter: gutter),
         if (continueItems.isNotEmpty)
           MediaRail(title: 'Continue Watching', items: continueItems, progressByFileId: continueProgress),
+        if (elsewhere.isNotEmpty)
+          TitleRail(title: 'Watching elsewhere', eyebrow: 'Your place on other services', items: elsewhere, showReasons: true),
         if (myList.isNotEmpty) TitleRail(title: 'My list', eyebrow: 'Saved to watch later', items: myList),
         if (_kind == 'all' && data != null && !data.empty)
           ForYouRails(items: store.allItems, progressByFileId: store.progressByFileId),

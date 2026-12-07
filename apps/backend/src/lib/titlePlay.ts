@@ -46,7 +46,7 @@ const spot = (season: number, episode: number) => `s${season}e${episode}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const hasAired = (e: SeasonEpisode) => e.airDate !== null && e.airDate <= today();
 
-async function seasonEpisodes(seriesId: string, season: number): Promise<SeasonEpisode[]> {
+export async function seasonEpisodes(seriesId: string, season: number): Promise<SeasonEpisode[]> {
   const raw = await tmdbCached<{ episodes?: TmdbEpisode[] }>(`/tv/${seriesId}/season/${season}`, { language: "en-US" }, SEASON_TTL_MS);
   return (raw?.episodes ?? []).map((e) => ({
     number: e.episode_number,
@@ -60,7 +60,7 @@ async function seasonEpisodes(seriesId: string, season: number): Promise<SeasonE
 }
 
 /** The series' seasons in viewing order, specials last. */
-async function seasonsOf(seriesId: string) {
+export async function seasonsOf(seriesId: string) {
   const raw = await rawDetail("tv", seriesId);
   return (raw?.seasons ?? [])
     .filter((s) => (s.episode_count ?? 0) > 0)

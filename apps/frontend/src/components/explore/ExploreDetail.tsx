@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { exploreMetaLine, libraryHref, titleParam, useExploreTitle, type ExploreDetail as Detail } from "../../lib/explore";
 import { Skeleton } from "../ui/States";
 import OpinionButtons from "../OpinionButtons";
+import TrackElsewhere from "../TrackElsewhere";
 import EpisodeList from "./EpisodeList";
 import SourceMenu from "./SourceMenu";
 import WhereToWatch from "./WhereToWatch";
@@ -288,6 +289,7 @@ function DetailBody({ d, startChoosing }: { d: Detail; startChoosing: boolean })
                 </button>
               )}
             </div>
+            <TrackElsewhere title={{ type: d.tmdbType, id: d.tmdbId }} />
             {d.tagline && <p className="text-base italic text-text-tertiary">{d.tagline}</p>}
             {d.overview && <p className="max-w-[80ch] text-base leading-relaxed text-[#d8d1c6]">{d.overview}</p>}
           </div>

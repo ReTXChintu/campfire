@@ -35,6 +35,8 @@ import titleRoutes from "./routes/title";
 import opinionRoutes from "./routes/opinions";
 import watchlistRoutes from "./routes/watchlist";
 import notificationRoutes from "./routes/notifications";
+import trackingRoutes from "./routes/tracking";
+import { ensureIndexes as ensureTrackingIndexes } from "./lib/tracking";
 import { ensureIndexes as ensureNotificationIndexes } from "./lib/notifications";
 import { startAiringChecks } from "./lib/airings";
 import sourceRoutes from "./routes/sources";
@@ -85,6 +87,7 @@ app.use("/api/title", titleRoutes);
 app.use("/api/opinions", opinionRoutes);
 app.use("/api/watchlist", watchlistRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/tracking", trackingRoutes);
 app.use("/api/sources", sourceRoutes);
 app.use("/api/source-stream", sourceStreamRoutes);
 
@@ -116,6 +119,7 @@ Promise.all([
   ensureOpinionIndexes(),
   ensureWatchlistIndexes(),
   ensureNotificationIndexes(),
+  ensureTrackingIndexes(),
   ensureFeedIndexes(),
   ensureAnimeMapIndexes(),
 ])

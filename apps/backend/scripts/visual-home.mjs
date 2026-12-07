@@ -18,6 +18,7 @@
 // --taste takes only the taste question (desktop, phone), Home after answering it, and its Settings panel.
 // --list takes only My list: Home's row, the list's own page (desktop, phone) and the button in a title's panel.
 // --bell takes only the notification bell: its dot, and the inbox open (desktop, phone).
+// --elsewhere takes only "Watching elsewhere": Home's row, a title's tracking control, and Settings' Netflix import.
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -42,6 +43,7 @@ const TASTE_ONLY = process.argv.includes("--taste");
 const MUSIC_ONLY = process.argv.includes("--music");
 const LIST_ONLY = process.argv.includes("--list");
 const BELL_ONLY = process.argv.includes("--bell");
+const ELSEWHERE_ONLY = process.argv.includes("--elsewhere");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -238,6 +240,29 @@ try {
       then: `document.querySelector('main [role=button][aria-label^="Play"]')?.click()`,
     });
     throw Object.assign(new Error("music only"), { done: true });
+  }
+  if (ELSEWHERE_ONLY) {
+    const put = (path, body) =>
+      fetch(`http://127.0.0.1:${API_PORT}${path}`, {
+        method: "PUT",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    await put("/auth/me/taste", { genres: [], languages: [], services: [] });
+    await put("/api/tracking/movie/27205", { service: "Prime Video" });
+    await put("/api/tracking/tv/66732", { service: "Netflix" });
+    await put("/api/tracking/tv/94605", { service: "Netflix", season: 2, episode: 9 });
+    await put("/api/tracking/tv/1396", { service: "Netflix", season: 2, episode: 3 });
+    await shot("elsewhere-home", 1440, 900, { path: "/", scrollY: 760, settle: 12000 });
+    await shot("elsewhere-home-phone", 390, 844, { path: "/", scrollY: 700, settle: 12000 });
+    await shot("elsewhere-panel", 1440, 900, { path: "/list?title=tv-1396", then: `document.querySelector('[role=dialog]')?.scrollTo(0, 420)` });
+    await shot("elsewhere-panel-new", 1440, 900, {
+      path: "/list?title=movie-603",
+      then: `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.includes("somewhere else"))?.click(); document.querySelector('[role=dialog]')?.scrollTo(0, 420)`,
+    });
+    await shot("elsewhere-panel-phone", 390, 844, { path: "/list?title=tv-1396", then: `document.querySelector('[role=dialog]')?.scrollTo(0, 420)` });
+    await shot("elsewhere-settings", 1440, 900, { path: "/settings", scrollY: 500 });
+    throw Object.assign(new Error("elsewhere only"), { done: true });
   }
   if (BELL_ONLY) {
     await fetch(`http://127.0.0.1:${API_PORT}/auth/me/taste`, {

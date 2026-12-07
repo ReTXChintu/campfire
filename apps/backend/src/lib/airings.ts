@@ -4,13 +4,14 @@ import { notify } from "./notifications";
 import { parseTitleId } from "./tmdbRef";
 import { libraryMatches } from "./tmdbSearch";
 import type { WatchProgress } from "./progress";
+import { trackedSeriesFollowers } from "./tracking";
 
 /**
  * The background check behind two kinds of notification (lib/notifications.ts):
  *
  *  - a new episode of a series someone follows. Following isn't a button: a viewer follows a
- *    series by having it on their list, liking it, or having played some of it in the last three
- *    months (and not disliking it). TMDb says what a series' latest aired episode is; when that
+ *    series by having it on their list, liking it, tracking it on another service, or having
+ *    played some of it in the last three months (and not disliking it). TMDb says what a series' latest aired episode is; when that
  *    moves on, its followers are told. The first time a series is looked at only records where
  *    it's up to, so nobody is told about an episode from before they followed it.
  *  - a title on someone's list arriving in the library.
@@ -39,6 +40,8 @@ async function followers(): Promise<Map<string, Set<string>>> {
 
   const saved = await db.collection<SavedRow>("watchlist").find({ type: "tv" }, { projection: { userId: 1, id: 1 } }).toArray();
   for (const s of saved) follow(s.id, s.userId);
+  // Watching it on another service (lib/tracking.ts).
+  for (const t of await trackedSeriesFollowers()) follow(t.id, t.userId);
 
   const opinions = await db
     .collection<{ userId: string; type: string; id: string; rating: string | null }>("titleOpinions")

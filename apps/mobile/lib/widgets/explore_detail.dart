@@ -7,6 +7,7 @@ import '../models/play.dart';
 import '../models/title_meta.dart';
 import '../services/title_service.dart';
 import 'opinion_buttons.dart';
+import 'track_elsewhere.dart';
 import 'title_play.dart';
 import 'trailer_button.dart';
 import '../models/explore.dart';
@@ -257,6 +258,8 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
                   ],
                   const SizedBox(height: 14),
                   OpinionButtons(type: d.tmdbType, id: d.tmdbId),
+                  const SizedBox(height: 10),
+                  TrackElsewhere(type: d.tmdbType, id: d.tmdbId),
                   if (d.tagline != null) ...[
                     const SizedBox(height: 16),
                     Text(d.tagline!, style: const TextStyle(color: AppColors.textTertiary, fontSize: 14, fontStyle: FontStyle.italic)),

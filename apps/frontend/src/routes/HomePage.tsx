@@ -10,6 +10,7 @@ import SpotlightCarousel from "../components/SpotlightCarousel";
 import Rail, { RailItem } from "../components/Rail";
 import ForYouRails from "../components/ForYouRails";
 import MyListRail from "../components/MyListRail";
+import ElsewhereRail from "../components/ElsewhereRail";
 import VideoCard from "../components/VideoCard";
 import FolderCard from "../components/FolderCard";
 import { TasteWelcome } from "../components/TastePicker";
@@ -116,6 +117,7 @@ export default function HomePage() {
   const personal = (
     <>
       {hasLibrary && <ContinueWatching data={data} />}
+      <ElsewhereRail kind={kind} onOpen={openItem} />
       <MyListRail kind={kind} onOpen={openItem} />
       {hasLibrary && kind === "all" && <ForYouRails items={[...data.folders, ...data.videos]} onOpen={openItem} />}
     </>

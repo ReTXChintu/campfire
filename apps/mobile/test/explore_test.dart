@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:campfire_mobile/models/explore.dart';
 import 'package:campfire_mobile/services/opinion_store.dart';
+import 'package:campfire_mobile/services/tracking_store.dart';
 import 'package:campfire_mobile/theme/app_theme.dart';
 import 'package:campfire_mobile/utils/fisheye_layout.dart';
 import 'package:campfire_mobile/widgets/explore_detail.dart';
@@ -178,8 +179,11 @@ void main() {
           size,
           MediaQuery(
             data: MediaQueryData(size: size, textScaler: TextScaler.linear(scale)),
-            child: ChangeNotifierProvider(
-              create: (_) => OpinionStore(),
+            child: MultiProvider(
+              providers: [
+                ChangeNotifierProvider(create: (_) => OpinionStore()),
+                ChangeNotifierProvider(create: (_) => TrackingStore()),
+              ],
               child: ExploreDetailView(
                 tmdbType: 'tv',
                 tmdbId: '1399',

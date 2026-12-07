@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/auth";
 import { ApiError, apiGet, apiPut } from "../lib/api";
+import NetflixImportPanel from "../components/NetflixImportPanel";
 import PasswordField from "../components/ui/PasswordField";
 import { PAGE_X } from "../lib/layout";
 import { useLanguageOptions } from "../hooks/useCatalog";
@@ -443,6 +444,8 @@ export default function SettingsPage() {
         <TastePanel key={user.taste?.at ?? "none"} initial={user.taste ?? null} />
 
         <LanguagesPanel initial={user.languages ?? null} />
+
+        <NetflixImportPanel />
 
         <Panel
           title="Linked devices"

@@ -13,6 +13,7 @@ import 'services/library_store.dart';
 import 'services/media_session_service.dart';
 import 'services/notification_store.dart';
 import 'services/opinion_store.dart';
+import 'services/tracking_store.dart';
 import 'services/token_store.dart';
 import 'theme/app_theme.dart';
 
@@ -55,6 +56,8 @@ void main() async {
         ChangeNotifierProvider(create: (_) => OpinionStore()),
         // The inbox behind Home's bell: new episodes, request news, list titles arriving.
         ChangeNotifierProvider(create: (_) => NotificationStore()),
+        // What the viewer is watching on other services, kept by hand.
+        ChangeNotifierProvider(create: (_) => TrackingStore()),
         // One music player for the whole app, so a song carries on from screen to screen.
         // Music is switched off: put this back with the Music tab.
         // ChangeNotifierProvider(create: (_) => MusicPlayer()),
