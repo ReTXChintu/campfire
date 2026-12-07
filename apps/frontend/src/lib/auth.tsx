@@ -16,6 +16,8 @@ type Me = {
   languages?: LanguagePrefs | null;
   /** Genres, languages and services they picked; null when never asked, absent from an older backend. */
   taste?: Taste | null;
+  /** Kids mode: the oldest age certificate this account may see; null or absent when there's no limit. */
+  ageLimit?: number | null;
 };
 
 type AuthContextValue = {

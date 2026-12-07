@@ -554,7 +554,7 @@ export function isTmdbId(value: string): boolean {
 export function rawDetail(type: TmdbType, tmdbId: string) {
   return tmdbCached<TmdbDetail>(
     `/${type}/${tmdbId}`,
-    { language: "en-US", append_to_response: "credits,watch/providers,images", include_image_language: "en,null" },
+    { language: "en-US", append_to_response: "credits,watch/providers,images,release_dates,content_ratings", include_image_language: "en,null" },
     DETAIL_TTL_MS,
   );
 }

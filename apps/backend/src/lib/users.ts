@@ -17,6 +17,8 @@ export type UserDoc = {
   // Goes up by one whenever the password changes. Sign-in tokens carry the number they were made
   // under (middleware/auth.ts), so changing a password signs every other device out.
   passwordVersion?: number;
+  // Kids mode (lib/ageLimit.ts): the oldest age certificate this account may see. Absent: no limit.
+  ageLimit?: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -125,6 +127,12 @@ export async function changePassword(userId: string, currentPassword: string, ne
   if (!user || isAdminEmail(user.email)) return null;
   if (!(await verifyPassword(user, currentPassword))) return null;
   return setPassword(user.email, newPassword);
+}
+
+/** Sets or lifts the account's age limit (lib/ageLimit.ts). The caller has checked the password. */
+export async function setAgeLimit(userId: string, ageLimit: number | null): Promise<void> {
+  const col = await collection();
+  await col.updateOne({ _id: userId }, { $set: { ageLimit, updatedAt: new Date() } });
 }
 
 export async function setLanguagePrefs(userId: string, languages: LanguagePrefs | null): Promise<void> {

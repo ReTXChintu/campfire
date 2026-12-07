@@ -161,14 +161,16 @@ class _BottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const items = <_NavEntry>[
-      _NavEntry('Home', Icons.home_outlined, Icons.home, AppShell.branchHome),
-      _NavEntry('Search', Icons.search_outlined, Icons.search, AppShell.branchSearch),
-      _NavEntry('Discover', Icons.explore_outlined, Icons.explore, AppShell.branchDiscover),
-      _NavEntry('Explore', Icons.travel_explore_outlined, Icons.travel_explore, AppShell.branchExplore),
+    // Kids mode (an age limit on the account) has no Explore: the server turns it off.
+    final limited = context.select<AuthService, bool>((a) => a.user?.ageLimit != null);
+    final items = <_NavEntry>[
+      const _NavEntry('Home', Icons.home_outlined, Icons.home, AppShell.branchHome),
+      const _NavEntry('Search', Icons.search_outlined, Icons.search, AppShell.branchSearch),
+      const _NavEntry('Discover', Icons.explore_outlined, Icons.explore, AppShell.branchDiscover),
+      if (!limited) const _NavEntry('Explore', Icons.travel_explore_outlined, Icons.travel_explore, AppShell.branchExplore),
       // _NavEntry('Music', Icons.music_note_outlined, Icons.music_note, AppShell.branchMusic),
-      _NavEntry('Requests', Icons.auto_awesome_outlined, Icons.auto_awesome, AppShell.branchRequests),
-      _NavEntry('Profile', Icons.person_outline, Icons.person, AppShell.branchProfile),
+      const _NavEntry('Requests', Icons.auto_awesome_outlined, Icons.auto_awesome, AppShell.branchRequests),
+      const _NavEntry('Profile', Icons.person_outline, Icons.person, AppShell.branchProfile),
     ];
 
     final effective = currentBranch;
@@ -324,7 +326,8 @@ class _Sidebar extends StatelessWidget {
                     selected: currentBranch == AppShell.branchDiscover,
                     onTap: () => onSelectBranch(AppShell.branchDiscover),
                   ),
-                  SidebarItem(
+                  if (auth.user?.ageLimit == null)
+                    SidebarItem(
                     label: 'Explore',
                     icon: Icons.travel_explore,
                     selected: currentBranch == AppShell.branchExplore,

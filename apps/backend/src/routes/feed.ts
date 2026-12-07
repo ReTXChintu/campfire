@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth";
+import { requireNoAgeLimit } from "../lib/ageLimit";
 import { parseExploreKind } from "../lib/explore";
 import { feedPage, feedSection } from "../lib/feed";
 import { isTmdbSearchAvailable } from "../lib/tmdbSearch";
@@ -20,7 +21,8 @@ const pageOf = (value: unknown, first: number) => {
 };
 
 router.get("/", requireAuth, (req, res, next) => {
-  if (!isTmdbSearchAvailable()) {
+  // With an age limit Home is the library alone, as on a server without TMDb (lib/ageLimit.ts).
+  if (!isTmdbSearchAvailable() || req.authUser!.ageLimit != null) {
     res.json({ available: false, hero: [], sections: [], next: null });
     return;
   }
@@ -36,7 +38,7 @@ router.get("/", requireAuth, (req, res, next) => {
     .catch(next);
 });
 
-router.get("/section/:id", requireAuth, (req, res, next) => {
+router.get("/section/:id", requireAuth, requireNoAgeLimit, (req, res, next) => {
   const page = pageOf(req.query.page, 1);
   if (page === null || !isTmdbSearchAvailable()) {
     res.status(page === null ? 400 : 404).json({ error: page === null ? "Bad page" : "Not found" });

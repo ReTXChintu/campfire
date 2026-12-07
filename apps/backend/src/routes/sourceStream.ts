@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth";
+import { AGE_LIMITED, videoAllowed } from "../lib/ageLimit";
 import { playableVideo } from "../lib/titlePlay";
 import { HostError } from "../lib/videoHosts";
 import { streamFor } from "../lib/videoSources";
@@ -13,6 +14,10 @@ const router = Router();
 
 router.get("/:sourceId/:fileId", requireAuth, async (req, res) => {
   try {
+    if (!(await videoAllowed(req.authUser!.ageLimit, req.params.fileId))) {
+      res.status(403).json(AGE_LIMITED);
+      return;
+    }
     // The same rule as /api/video: what isn't published is for the admin only.
     const video = await playableVideo(req.params.fileId, req.authUser!.email);
     const stream = video ? await streamFor(req.params.sourceId, video) : null;

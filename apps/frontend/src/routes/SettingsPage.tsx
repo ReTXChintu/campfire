@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/auth";
 import { ApiError, apiGet, apiPut } from "../lib/api";
 import NetflixImportPanel from "../components/NetflixImportPanel";
+import AgeLimitPanel from "../components/AgeLimitPanel";
 import PasswordField from "../components/ui/PasswordField";
 import { PAGE_X } from "../lib/layout";
 import { useLanguageOptions } from "../hooks/useCatalog";
@@ -446,6 +447,8 @@ export default function SettingsPage() {
         <LanguagesPanel initial={user.languages ?? null} />
 
         <NetflixImportPanel />
+
+        {!isAdmin && <AgeLimitPanel key={user.ageLimit ?? "none"} current={user.ageLimit ?? null} />}
 
         <Panel
           title="Linked devices"

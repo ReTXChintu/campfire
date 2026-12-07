@@ -10,10 +10,12 @@ import {
   setLanguagePrefs,
   setTaste,
   changePassword,
+  setAgeLimit,
   setPassword,
   verifyPassword,
 } from "../lib/users";
-import { notePasswordVersion, requireAuth } from "../middleware/auth";
+import { forgetAccount, notePasswordVersion, requireAuth } from "../middleware/auth";
+import { isAgeLimit } from "../lib/ageLimit";
 import { limitAttempts } from "../lib/rateLimit";
 import { consumeResetCode, requestPasswordReset, resetVia } from "../lib/passwordResets";
 import { isAdminEmail } from "../lib/admin";
@@ -186,7 +188,32 @@ router.get("/me", requireAuth, async (req, res) => {
     languages: user.languages ?? null,
     // Genres, languages and services they picked (null: never asked, so the apps ask).
     taste: user.taste ?? null,
+    // Kids mode: the oldest age certificate this account may see (null: no limit).
+    ageLimit: user.ageLimit ?? null,
   });
+});
+
+/** Sets the account's age limit (7, 12 or 15) or lifts it (null) — kids mode, lib/ageLimit.ts. It
+ * takes the account's password either way, so whoever is using a limited account can't lift it.
+ * The admin account has none: it's the one that curates the library. */
+router.put("/me/age-limit", requireAuth, passwordChangeLimit, async (req, res) => {
+  const { ageLimit, password } = req.body as { ageLimit?: unknown; password?: string };
+  if (ageLimit !== null && !isAgeLimit(ageLimit)) {
+    res.status(400).json({ error: "ageLimit is 7, 12, 15 or null" });
+    return;
+  }
+  const user = await getUserById(req.authUser!.userId);
+  if (!user || isAdminEmail(user.email)) {
+    res.status(400).json({ error: "The admin account can't have an age limit." });
+    return;
+  }
+  if (!password || !(await verifyPassword(user, password))) {
+    res.status(400).json({ error: "That password isn't right." });
+    return;
+  }
+  await setAgeLimit(user._id, ageLimit);
+  forgetAccount(user._id);
+  res.json({ ageLimit });
 });
 
 /** Saves the viewer's taste (lib/taste.ts). Skipping the question saves empty lists. */

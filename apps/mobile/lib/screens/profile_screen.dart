@@ -15,6 +15,7 @@ import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/join_party_action.dart';
+import '../widgets/age_limit_sheet.dart';
 import '../widgets/taste_sheet.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/ui_kit.dart';
@@ -183,6 +184,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   title: 'Genres, languages and services',
                   subtitle: (user.taste ?? Taste.none).summary(),
                   onTap: () => showTasteSheet(context),
+                ),
+              ],
+              // Kids mode: not for the admin's account, which curates the library.
+              if (user != null && user.supportsAgeLimit && !user.isAdmin) ...[
+                const _GroupLabel('Kids mode'),
+                SettingsRow(
+                  icon: Icons.child_care,
+                  title: 'Age limit',
+                  subtitle: ageLimitLabel(user.ageLimit),
+                  onTap: () => showAgeLimitSheet(context),
                 ),
               ],
               if (user != null && user.supportsLanguages) ...[

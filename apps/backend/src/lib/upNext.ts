@@ -7,6 +7,7 @@ import { guessSeasonNumber } from "./episodeArtwork";
 import { settledTitles } from "./opinions";
 import { tmdbKey, tmdbRefOf } from "./tmdbRef";
 import type { CatalogArtwork } from "./artwork";
+import { allows } from "./ageLimit";
 
 /**
  * What plays after this video: the "Up next" card the players show near the end, which counts
@@ -122,7 +123,7 @@ type Candidate = { kind: "folder" | "video"; id: string; title: string; artwork:
  * the title itself. With nothing to compare against (an unmatched title), it falls back to the best-rated,
  * then the most recently added.
  */
-export async function suggestionsFor(userId: string, video: CatalogVideo, limit = 6): Promise<UpNextItem[]> {
+export async function suggestionsFor(userId: string, video: CatalogVideo, limit = 6, ageLimit: number | null = null): Promise<UpNextItem[]> {
   const series = await seriesOf(video);
   const source = series ? series.artwork : video.artwork;
   const sourceTitle = series ? (series.title ?? series.driveName) : (video.title ?? video.driveName);
@@ -143,10 +144,10 @@ export async function suggestionsFor(userId: string, video: CatalogVideo, limit 
   );
   const candidates: Candidate[] = [
     ...folders
-      .filter((f) => f._id !== series?._id && !isSettled(f))
+      .filter((f) => f._id !== series?._id && !isSettled(f) && allows(ageLimit, f.artwork?.certificate))
       .map((f) => ({ kind: "folder" as const, id: f._id, title: f.title ?? f.driveName, artwork: f.artwork, at: f.curatedAt?.getTime?.() ?? 0 })),
     ...films
-      .filter((f) => f._id !== video._id && !finished.has(f._id) && !isSettled(f))
+      .filter((f) => f._id !== video._id && !finished.has(f._id) && !isSettled(f) && allows(ageLimit, f.artwork?.certificate))
       .map((f) => ({ kind: "video" as const, id: f._id, title: f.title ?? f.driveName, artwork: f.artwork, at: f.curatedAt?.getTime?.() ?? 0 })),
   ];
 

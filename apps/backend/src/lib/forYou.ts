@@ -4,6 +4,7 @@ import { listPublishedVideosByParent } from "./catalogVideos";
 import { buildRow, discover, genreNames, tmdbTitleFacts, tmdbRecommendations, type ExploreItem } from "./explore";
 import { titleKey, viewerTitles, type TitleType } from "./opinions";
 import { savedKeys } from "./watchlist";
+import { allows } from "./ageLimit";
 import type { CatalogArtwork } from "./artwork";
 import { hasTaste, tasteFilters, TASTE_GENRES, type Taste } from "./taste";
 import { getUserById } from "./users";
@@ -96,7 +97,7 @@ async function viewerSignals(userId: string) {
   return { signals, settled: new Set([...opinions].filter(([, o]) => o.watched || o.rating).map(([k]) => k)), played, saved };
 }
 
-export async function forYou(userId: string): Promise<ForYou> {
+export async function forYou(userId: string, ageLimit: number | null = null): Promise<ForYou> {
   const [{ signals, settled, played, saved }, user] = await Promise.all([viewerSignals(userId), getUserById(userId)]);
   const taste = hasTaste(user?.taste) ? user.taste : null;
   if (!signals.some((s) => s.weight > 0) && !taste?.genres.length && !taste?.languages.length) {
@@ -110,7 +111,10 @@ export async function forYou(userId: string): Promise<ForYou> {
   const shelf = [
     ...folders.map((f) => ({ kind: "folder" as const, id: f._id, artwork: f.artwork })),
     ...videos.map((v) => ({ kind: "video" as const, id: v._id, artwork: v.artwork })),
-  ].flatMap((t) => (t.artwork ? [{ ...t, artwork: t.artwork, key: titleKey(t.artwork.tmdbType, t.artwork.tmdbId) }] : []));
+  ]
+    // Kids mode (lib/ageLimit.ts): only what the account may see is suggested.
+    .filter((t) => allows(ageLimit, t.artwork?.certificate))
+    .flatMap((t) => (t.artwork ? [{ ...t, artwork: t.artwork, key: titleKey(t.artwork.tmdbType, t.artwork.tmdbId) }] : []));
 
   // ---- The viewer's taste ----
   const facts = new Map<string, Facts>(shelf.map((t) => [t.key, factsOf(t.artwork)]));
@@ -185,7 +189,8 @@ export async function forYou(userId: string): Promise<ForYou> {
       .map(([key, { item }]) => ({ item, ...score(key, genresOf(item.genres), [], item.rating) })),
   ).map(({ item, reason }) => ({ ...item, inLibrary: null, reason }));
 
-  return { ready: true, library, explore };
+  // Nothing from outside the library for an account with an age limit.
+  return { ready: true, library, explore: ageLimit == null ? explore : [] };
 }
 
 /** Popular titles of a taste's genres and languages, films and series alike (cached TMDb lists). */

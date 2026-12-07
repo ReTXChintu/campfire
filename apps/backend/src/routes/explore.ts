@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth";
+import { AGE_LIMITED, tmdbAllowed } from "../lib/ageLimit";
 import { isTmdbSearchAvailable } from "../lib/tmdbSearch";
 import {
   exploreDetail,
@@ -17,7 +18,8 @@ const router = Router();
 /** `?kind=all|movie|tv&services=8,119`. `available: false` when the server has no TMDb key — the
  * page then says so instead of showing empty rows. */
 router.get("/", requireAuth, async (req, res) => {
-  if (!isTmdbSearchAvailable()) {
+  // Not for an account with an age limit either (lib/ageLimit.ts): TMDb's lists carry no certificates.
+  if (!isTmdbSearchAvailable() || req.authUser!.ageLimit != null) {
     res.json({ available: false, rows: [], services: [], featured: null });
     return;
   }
@@ -32,7 +34,7 @@ router.get("/", requireAuth, async (req, res) => {
 /** The fisheye wall: up to 900 posters, most interesting first (the client lays them out from
  * the middle outwards). Same filters as the rows. */
 router.get("/wall", requireAuth, async (req, res) => {
-  if (!isTmdbSearchAvailable()) {
+  if (!isTmdbSearchAvailable() || req.authUser!.ageLimit != null) {
     res.json({ available: false, items: [], services: [], imageBase: null });
     return;
   }
@@ -54,6 +56,10 @@ router.get("/title/:type/:tmdbId", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Explore isn't set up on this server" });
     return;
   }
+  if (isTmdbId(tmdbId) && !(await tmdbAllowed(req.authUser!.ageLimit, type, tmdbId))) {
+    res.status(403).json(AGE_LIMITED);
+    return;
+  }
   const detail = await exploreDetail(type, tmdbId, req.authUser!.userId);
   if (!detail) {
     res.status(404).json({ error: "TMDb has no such title, or isn't answering right now" });
@@ -66,6 +72,11 @@ router.get("/title/:type/:tmdbId/similar", requireAuth, (req, res, next) => {
   const { type, tmdbId } = req.params;
   if ((type !== "movie" && type !== "tv") || !isTmdbId(tmdbId)) {
     res.status(404).json({ error: "Not found" });
+    return;
+  }
+  // "More like this" comes from TMDb's lists, which an age limit turns off.
+  if (req.authUser!.ageLimit != null) {
+    res.json({ items: [] });
     return;
   }
   similarTitles(type, tmdbId)

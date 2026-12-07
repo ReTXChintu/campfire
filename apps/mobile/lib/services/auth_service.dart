@@ -26,6 +26,13 @@ class CurrentUser {
   /// answered yet: Home asks once.
   final bool needsTaste;
 
+  /// Kids mode (backend lib/ageLimit.ts): the oldest age certificate this account may see. Null
+  /// when there's no limit.
+  final int? ageLimit;
+
+  /// The backend has kids mode at all (`ageLimit` is in `/auth/me`, even as null).
+  final bool supportsAgeLimit;
+
   const CurrentUser({
     required this.userId,
     required this.email,
@@ -36,6 +43,8 @@ class CurrentUser {
     this.supportsLanguages = false,
     this.taste,
     this.needsTaste = false,
+    this.ageLimit,
+    this.supportsAgeLimit = false,
   });
 
   CurrentUser withLanguages(LanguagePrefs? languages) => CurrentUser(
@@ -48,6 +57,8 @@ class CurrentUser {
     supportsLanguages: true,
     taste: taste,
     needsTaste: needsTaste,
+    ageLimit: ageLimit,
+    supportsAgeLimit: supportsAgeLimit,
   );
 
   CurrentUser withTaste(Taste? taste) => CurrentUser(
@@ -59,6 +70,22 @@ class CurrentUser {
     languages: languages,
     supportsLanguages: supportsLanguages,
     taste: taste,
+    ageLimit: ageLimit,
+    supportsAgeLimit: supportsAgeLimit,
+  );
+
+  CurrentUser withAgeLimit(int? ageLimit) => CurrentUser(
+    userId: userId,
+    email: email,
+    name: name,
+    avatarUrl: avatarUrl,
+    isAdmin: isAdmin,
+    languages: languages,
+    supportsLanguages: supportsLanguages,
+    taste: taste,
+    needsTaste: needsTaste,
+    ageLimit: ageLimit,
+    supportsAgeLimit: true,
   );
 
   factory CurrentUser.fromJson(Map<String, dynamic> json) => CurrentUser(
@@ -71,6 +98,8 @@ class CurrentUser {
     supportsLanguages: json.containsKey('languages'),
     taste: Taste.tryParse(json['taste']),
     needsTaste: json.containsKey('taste') && json['taste'] == null,
+    ageLimit: (json['ageLimit'] as num?)?.toInt(),
+    supportsAgeLimit: json.containsKey('ageLimit'),
   );
 }
 
@@ -167,6 +196,14 @@ class AuthService extends ChangeNotifier {
     }) as Map<String, dynamic>;
     await TokenStore.write(data['token'] as String);
     await _loadCurrentUser();
+  }
+
+  /// Sets this account's age limit (7, 12, 15) or lifts it (null); it takes the account's password.
+  /// Throws [ApiException] on a wrong password. Listeners reload what the account can see.
+  Future<void> setAgeLimit(int? ageLimit, String password) async {
+    await ApiClient.put('/auth/me/age-limit', {'ageLimit': ageLimit, 'password': password});
+    user = user?.withAgeLimit(ageLimit);
+    notifyListeners();
   }
 
   /// Saves the viewer's languages (null clears them). Throws [ApiException] on a refusal — the

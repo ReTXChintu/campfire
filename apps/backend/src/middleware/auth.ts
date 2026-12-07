@@ -4,7 +4,8 @@ import { env } from "../config/env";
 import { isAdminEmail } from "../lib/admin";
 import { getUserById } from "../lib/users";
 
-export type AuthUser = { userId: string; email: string };
+/** `ageLimit` is the account's kids-mode limit (lib/ageLimit.ts), null when it has none. */
+export type AuthUser = { userId: string; email: string; ageLimit: number | null };
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -28,19 +29,25 @@ function extractBearerToken(req: Request): string | null {
 // database read per request. A password change in this process updates it at once
 // (notePasswordVersion), so the old tokens stop working immediately.
 const VERSION_KEPT_MS = 60_000;
-const versions = new Map<string, { version: number; at: number }>();
+const versions = new Map<string, { version: number; ageLimit: number | null; at: number }>();
 
 export function notePasswordVersion(userId: string, version: number): void {
-  versions.set(userId, { version, at: Date.now() });
+  versions.set(userId, { version, ageLimit: versions.get(userId)?.ageLimit ?? null, at: Date.now() });
 }
 
-async function passwordVersionOf(userId: string): Promise<number | null> {
+/** A changed age limit takes effect at once, not when the cached account goes stale. */
+export function forgetAccount(userId: string): void {
+  versions.delete(userId);
+}
+
+async function accountOf(userId: string): Promise<{ version: number; ageLimit: number | null } | null> {
   const known = versions.get(userId);
-  if (known && Date.now() - known.at < VERSION_KEPT_MS) return known.version;
+  if (known && Date.now() - known.at < VERSION_KEPT_MS) return known;
   const user = await getUserById(userId);
   if (!user) return null;
-  notePasswordVersion(userId, user.passwordVersion ?? 0);
-  return user.passwordVersion ?? 0;
+  const account = { version: user.passwordVersion ?? 0, ageLimit: user.ageLimit ?? null, at: Date.now() };
+  versions.set(userId, account);
+  return account;
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -59,13 +66,13 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
   // A token made before the account's password last changed is no longer good (tokens from before
   // versions existed count as version 0, as does an account that never changed its password).
-  passwordVersionOf(payload.userId)
-    .then((version) => {
-      if (version === null || (payload.pv ?? 0) !== version) {
+  accountOf(payload.userId)
+    .then((account) => {
+      if (account === null || (payload.pv ?? 0) !== account.version) {
         res.status(401).json({ error: "Unauthorized" });
         return;
       }
-      req.authUser = { userId: payload.userId, email: payload.email };
+      req.authUser = { userId: payload.userId, email: payload.email, ageLimit: account.ageLimit };
       next();
     })
     .catch(next);

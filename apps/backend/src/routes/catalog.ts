@@ -40,6 +40,7 @@ import { listRecentlyFulfilled } from "../lib/mediaRequests";
 import { listedThumbnailFileId } from "../lib/artwork";
 import { episodeMeta, titleMeta } from "../lib/catalogMeta";
 import { episodeItem, nextEpisode, seriesOf, suggestionsFor, type UpNextItem } from "../lib/upNext";
+import { AGE_LIMITED, allows, libraryCertificate, videoAllowed } from "../lib/ageLimit";
 import type { CatalogArtwork, CatalogEpisodeArtwork } from "../lib/artwork";
 
 const router = Router();
@@ -151,10 +152,14 @@ const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const FULFILLED_SLIDE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 router.get("/library", requireAuth, async (req, res) => {
-  const [folderDocs, videoDocs] = await Promise.all([
+  const [allFolderDocs, allVideoDocs] = await Promise.all([
     listPublishedFoldersByParent(env.driveRootFolderId),
     listPublishedVideosByParent(env.driveRootFolderId),
   ]);
+  // Kids mode (lib/ageLimit.ts): an account with an age limit has only the titles that fit it.
+  const ageLimit = req.authUser!.ageLimit;
+  const folderDocs = allFolderDocs.filter((f) => allows(ageLimit, f.artwork?.certificate));
+  const videoDocs = allVideoDocs.filter((v) => allows(ageLimit, v.artwork?.certificate));
 
   const folders = naturalSort(
     folderDocs.map((f) => ({
@@ -223,6 +228,7 @@ router.get("/library", requireAuth, async (req, res) => {
       continueWatching.map(async (progress) => {
         // A title played from a source without being in the library. Only a client that can play one
         // asks for them.
+        if (!(await videoAllowed(ageLimit, progress.fileId))) return null;
         const title = titleKeyOfId(progress.fileId);
         if (title) {
           const doneAt = watched.get(title);
@@ -295,6 +301,7 @@ router.get("/library", requireAuth, async (req, res) => {
             ? await getCatalogVideo(request.catalogRef.id)
             : await getCatalogFolder(request.catalogRef.id);
         if (!target || target.status !== "published") return null;
+        if (!allows(ageLimit, await libraryCertificate(request.catalogRef.kind, request.catalogRef.id))) return null;
 
         const youAsked = request.upvotes.includes(viewerId);
         const source: SpotlightSource = {
@@ -361,6 +368,10 @@ router.get("/folder/:folderId", requireAuth, async (req, res) => {
   const folder = await getCatalogFolder(folderId);
   if (!folder || folder.status !== "published") {
     res.status(404).json({ error: "Not found" });
+    return;
+  }
+  if (!allows(req.authUser!.ageLimit, req.authUser!.ageLimit == null ? null : await libraryCertificate("folder", folderId))) {
+    res.status(403).json(AGE_LIMITED);
     return;
   }
 
@@ -438,6 +449,10 @@ router.get("/folder/:folderId", requireAuth, async (req, res) => {
 
 router.get("/video/:fileId", requireAuth, async (req, res) => {
   const { fileId } = req.params;
+  if (!(await videoAllowed(req.authUser!.ageLimit, fileId))) {
+    res.status(403).json(AGE_LIMITED);
+    return;
+  }
   if (parseTitleId(fileId)) {
     const title = await playableVideo(fileId, req.authUser!.email);
     if (title) res.json(await titleVideoResponse(req.authUser!.userId, title));
@@ -508,7 +523,7 @@ router.get("/video/:fileId", requireAuth, async (req, res) => {
   // What the "Up next" card offers: the next episode — crossing into the next season, which
   // nextFileId now does too, so an installed app that only knows nextFileId also carries on from
   // a season finale — or, after a film or a series finale, the library's best match.
-  const suggestions = await suggestionsFor(req.authUser!.userId, video);
+  const suggestions = await suggestionsFor(req.authUser!.userId, video, 6, req.authUser!.ageLimit);
   let upNext: UpNextItem | null = null;
   if (!isStandalone) {
     const next = await nextEpisode(video);

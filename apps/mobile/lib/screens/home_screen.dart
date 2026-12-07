@@ -93,6 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The taste the feed was loaded for (its saved time); a new one reorders Home.
   String? _tasteAt;
+  int? _ageLimit;
 
   @override
   void initState() {
@@ -105,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
       context.read<TrackingStore>().ensureLoaded();
       final auth = _auth = context.read<AuthService>();
       _tasteAt = auth.user?.taste?.at;
+      _ageLimit = auth.user?.ageLimit;
       auth.addListener(_onAuth);
       // Asked once: the viewer's taste (widgets/taste_sheet.dart).
       if (auth.user?.needsTaste ?? false) showTasteSheet(context, welcome: true);
@@ -122,8 +124,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// A new taste: Home's sections in its order, and For you from it.
   void _onAuth() {
     final at = _auth?.user?.taste?.at;
-    if (!mounted || at == _tasteAt) return;
+    final limit = _auth?.user?.ageLimit;
+    if (!mounted || (at == _tasteAt && limit == _ageLimit)) return;
+    // Kids mode set or lifted: the library itself is different.
+    if (limit != _ageLimit) {
+      context.read<LibraryStore>().refresh();
+      context.read<OpinionStore>().refresh();
+    }
     _tasteAt = at;
+    _ageLimit = limit;
     setState(_feeds.clear);
     _load(_kind);
     context.read<OpinionStore>().loadForYou(force: true);

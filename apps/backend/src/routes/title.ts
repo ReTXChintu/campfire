@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { requireAuth } from "../middleware/auth";
+import { AGE_LIMITED, tmdbAllowed } from "../lib/ageLimit";
 import { isTmdbId } from "../lib/explore";
 import { findByTmdb, type TmdbRef } from "../lib/tmdbRef";
 import { playTarget, seriesEpisodes } from "../lib/titlePlay";
@@ -19,6 +20,18 @@ function parseRef(type: string, tmdbId: string): TmdbRef | null {
   if ((type !== "movie" && type !== "tv") || !isTmdbId(tmdbId)) return null;
   return { type, id: tmdbId };
 }
+
+// Kids mode (lib/ageLimit.ts): every route here is about one title, so one check covers them.
+router.use("/:type/:tmdbId", requireAuth, (req, res, next) => {
+  const { type, tmdbId } = req.params;
+  if (req.authUser!.ageLimit == null || (type !== "movie" && type !== "tv") || !isTmdbId(tmdbId)) {
+    next();
+    return;
+  }
+  tmdbAllowed(req.authUser!.ageLimit, type, tmdbId)
+    .then((ok) => (ok ? next() : res.status(403).json(AGE_LIMITED)))
+    .catch(next);
+});
 
 router.get("/:type/:tmdbId", requireAuth, async (req, res) => {
   const ref = parseRef(req.params.type, req.params.tmdbId);

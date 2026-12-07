@@ -21,7 +21,7 @@ router.get("/", requireAuth, (req, res, next) => {
 });
 
 router.get("/for-you", requireAuth, (req, res, next) => {
-  forYou(req.authUser!.userId)
+  forYou(req.authUser!.userId, req.authUser!.ageLimit)
     .then((result) => res.json(result))
     .catch(next);
 });

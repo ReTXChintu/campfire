@@ -83,6 +83,9 @@ export default function TopBar() {
     };
   }, [menuOpen]);
 
+  // Kids mode (an age limit on the account) has no Explore: the server turns it off.
+  const destinations = user?.ageLimit != null ? DESTINATIONS.filter((d) => d.to !== "/explore") : DESTINATIONS;
+
   const signOut = () => {
     logout();
     navigate("/login");
@@ -102,7 +105,7 @@ export default function TopBar() {
           {user && (
             <>
               <nav className="ml-2 hidden items-center gap-0.5 md:flex" aria-label="Main">
-                {DESTINATIONS.map((destination) => (
+                {destinations.map((destination) => (
                   <NavLink
                     key={destination.to}
                     to={destination.to}
@@ -250,7 +253,7 @@ export default function TopBar() {
 
         {user && drawerOpen && (
           <nav id="compact-nav" aria-label="Main (compact)" className="grid gap-0.5 border-t border-divider py-2 md:hidden">
-            {DESTINATIONS.map((destination) => (
+            {destinations.map((destination) => (
               <NavLink
                 key={destination.to}
                 to={destination.to}

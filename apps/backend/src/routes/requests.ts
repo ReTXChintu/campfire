@@ -86,7 +86,8 @@ router.get("/match", requireAuth, async (req, res) => {
  * and since that's answered before the query is looked at, an empty `?q=` is how a client asks
  * "is search on?" when the form opens. */
 router.get("/tmdb-search", requireAuth, async (req, res) => {
-  if (!isTmdbSearchAvailable()) {
+  // An account with an age limit doesn't search all of TMDb (lib/ageLimit.ts).
+  if (!isTmdbSearchAvailable() || req.authUser!.ageLimit != null) {
     res.json({ available: false, results: [] });
     return;
   }
