@@ -43,6 +43,16 @@ class _WatchScreenState extends State<WatchScreen> {
   int _attempt = 0;
   bool _moving = false;
 
+  // Where the party plays from: null is the library's own file, kept in real sync; anything else
+  // is another site's player, where the party follows along (services/party_follow.dart). The
+  // party itself says which (WatchPartyOverlay's onPartySource), so a screen opened into a party
+  // waits to hear before it shows a player: `_partyKnown`.
+  String? _partySource;
+  late bool _partyKnown = widget.partyId == null;
+
+  /// The other site's player on screen, if that's what is playing: a party started now plays there.
+  String? _webShown;
+
   @override
   void initState() {
     super.initState();
@@ -64,9 +74,34 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   void _handlePartyIdChanged(String? partyId) {
-    setState(() => _partyId = partyId);
+    setState(() {
+      if (partyId == null) {
+        // Left: carry on from the source the party was on.
+        if (_partySource != null) _chosen = _partySource;
+        _partySource = null;
+      } else if (_partyId == null) {
+        // Started or joined from here: on what's playing now, until the party says otherwise (it
+        // won't, for one just started here, so its player isn't touched).
+        _partySource = _webShown;
+      }
+      _partyKnown = true;
+      _partyId = partyId;
+    });
     final query = partyId == null ? '' : '?party=$partyId';
     context.replace('/watch/${widget.fileId}$query');
+  }
+
+  /// The party said where it plays from and where it has got to (on joining, and when someone
+  /// moves it). A player already on that source is left alone.
+  void _handlePartySource(String? source, double? positionSeconds) {
+    if (!mounted || _partyId == null) return;
+    if (_partyKnown && source == _partySource) return;
+    setState(() {
+      _partySource = source;
+      _partyKnown = true;
+      _startAt = source == null ? null : positionSeconds;
+      _attempt++;
+    });
   }
 
   void _select(String id, double? position) => setState(() {
@@ -122,7 +157,8 @@ class _WatchScreenState extends State<WatchScreen> {
               ),
             );
           }
-          return _player(snapshot.data!);
+          // The party's roles change what the player offers (who may move the party on).
+          return ListenableBuilder(listenable: _syncController, builder: (context, _) => _player(snapshot.data!));
         },
       ),
     );
@@ -131,10 +167,30 @@ class _WatchScreenState extends State<WatchScreen> {
   Widget _player(VideoResponse video) {
     final players = video.players;
     final choices = playChoices(players, video.sources);
-    // A title the library has no file for can't be in a party.
-    final inParty = _partyId != null && !video.isTitle;
-    final selected = pickSource(inParty: inParty, chosen: _chosen, requested: widget.source, choices: choices);
+    WatchPartyOverlay party({required Widget child, String? source}) => WatchPartyOverlay(
+          key: ValueKey(video.fileId),
+          fileId: video.fileId,
+          videoTitle: video.title,
+          partyId: _partyId,
+          onPartyIdChanged: _handlePartyIdChanged,
+          syncController: _syncController,
+          source: source,
+          onPartySource: _handlePartySource,
+          child: child,
+        );
+    // Opened into a party: it says what plays before any player is shown.
+    if (_partyId != null && !_partyKnown) {
+      return party(child: const SafeArea(child: Center(child: CircularProgressIndicator(color: Colors.white70))));
+    }
+    // A party plays the library's file or follows along on another site's player. A title the
+    // library has no file for can only be in the second kind.
+    final following = _partyId != null && _partySource != null;
+    final inParty = _partyId != null && (following || !video.isTitle);
+    final selected = following
+        ? _partySource
+        : pickSource(inParty: inParty, chosen: _chosen, requested: widget.source, choices: choices);
     final player = players.where((p) => p.id == selected).firstOrNull;
+    _webShown = null;
     final failedHere = !inParty && selected != null && (player == null || _failed.contains(selected));
     final title = [video.seriesTitle, video.title].whereType<String>().where((s) => s.isNotEmpty).join(': ');
 
@@ -155,17 +211,66 @@ class _WatchScreenState extends State<WatchScreen> {
     final others = [for (final c in choices) if (c.id != selected) c];
     final next = video.nextFileId;
 
-    if (!inParty && player != null && player.isWeb) {
-      return WebPlayer(
-        key: ValueKey('${video.fileId}-${player.id}-$_attempt'),
-        video: video,
-        player: player,
-        startAt: _startAt ?? (video.initialCompleted ? 0 : video.initialPositionSeconds),
-        others: others,
-        onSelect: _select,
-        onFailed: () => _playerFailed(player.id, null),
-        onExit: () => _leave(video),
-        onNext: next == null ? null : () => context.pushReplacement(_withSource('/watch/$next', player.id)),
+    if (following && (player == null || !player.isWeb)) {
+      return party(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    "This party is playing from a source that isn't available here",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Ask whoever started it to play it from another one.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton(onPressed: () => _handlePartyIdChanged(null), child: const Text('Leave the party')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (player != null && player.isWeb && (following || !inParty)) {
+      _webShown = player.id;
+      // In a party the next episode and a change of source are the whole party's, so only someone
+      // with control is offered them, and they take everyone along.
+      final leads = _syncController.canControl;
+      return party(
+        source: player.id,
+        child: WebPlayer(
+          key: ValueKey('${video.fileId}-${player.id}-$_attempt'),
+          video: video,
+          player: player,
+          startAt: _startAt ?? (video.initialCompleted ? 0 : video.initialPositionSeconds),
+          others: following && !leads ? const [] : others,
+          onSelect: following
+              ? (id, _) => _syncController.moveParty(source: id == 'drive' ? null : id, movesSource: true)
+              : _select,
+          onFailed: following ? () {} : () => _playerFailed(player.id, null),
+          onExit: () => _leave(video),
+          onNext: next == null
+              ? null
+              : following
+                  ? (leads ? () => _syncController.moveParty(fileId: next) : null)
+                  : () => context.pushReplacement(_withSource('/watch/$next', player.id)),
+          party: _syncController,
+          following: following,
+          onJump: (position) => setState(() {
+            _startAt = position;
+            _attempt++;
+          }),
+        ),
       );
     }
 
@@ -195,13 +300,7 @@ class _WatchScreenState extends State<WatchScreen> {
     // and letterboxes only the video itself, so its overlaid controls stay pinned to the true
     // screen edges instead of centering within a fixed 16:9 box.
     final driveId = player?.id ?? 'drive';
-    return WatchPartyOverlay(
-      key: ValueKey(video.fileId),
-      fileId: video.fileId,
-      videoTitle: video.title,
-      partyId: _partyId,
-      onPartyIdChanged: _handlePartyIdChanged,
-      syncController: _syncController,
+    return party(
       child: MediaKitVideoPlayer(
         key: ValueKey('${video.fileId}-$driveId-$_attempt'),
         video: video,

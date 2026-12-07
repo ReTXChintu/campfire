@@ -8,8 +8,9 @@ import 'device_id_service.dart';
 class WatchPartyService {
   WatchPartyService._();
 
-  static Future<WatchParty> create({required String fileId, String? title}) async {
-    final data = await ApiClient.post('/api/watch-parties', {'fileId': fileId, 'title': title})
+  /// [source] is the player the party plays from, when it's started on another site's player.
+  static Future<WatchParty> create({required String fileId, String? title, String? source}) async {
+    final data = await ApiClient.post('/api/watch-parties', {'fileId': fileId, 'title': title, 'source': ?source})
         as Map<String, dynamic>;
     return WatchParty.fromJson(data['party'] as Map<String, dynamic>);
   }
@@ -32,6 +33,9 @@ class WatchPartyService {
       'deviceId': deviceId,
       'deviceLabel': DeviceIdService.getDeviceLabel(),
       'clientKind': DeviceIdService.getClientKind(),
+      // This app knows follow-along parties (services/party_follow.dart); one that doesn't say so
+      // is told to update instead of being let into one.
+      'follows': true,
       'confirmed': confirmed,
       'chosenMainDeviceId': ?chosenMainDeviceId,
     }) as Map<String, dynamic>;
@@ -46,6 +50,9 @@ class WatchPartyService {
     String? fileId,
     PartyTrackChoice? audioTrack,
     PartyTrackChoice? subtitleTrack,
+    // Moves the party to another source when [movesSource]; null is the library's own file.
+    String? source,
+    bool movesSource = false,
   }) async {
     final deviceId = await DeviceIdService.getDeviceId();
     final data = await ApiClient.patch(
@@ -57,6 +64,7 @@ class WatchPartyService {
         'fileId': ?fileId,
         if (audioTrack != null) 'audioTrack': audioTrack.toJson(),
         if (subtitleTrack != null) 'subtitleTrack': subtitleTrack.toJson(),
+        if (movesSource) 'source': source ?? 'drive',
       },
       {'X-Watch-Party-Device-Id': deviceId},
     ) as Map<String, dynamic>;

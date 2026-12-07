@@ -274,7 +274,8 @@ List<ViewerSource> playChoices(List<PlayerOption> players, List<ViewerSource> so
 }
 
 /// Which source plays, by the rule every client follows: nothing is tried by itself. A watch party
-/// always plays the file; otherwise it's the one picked here, else the one picked before getting here
+/// on the library's own file plays the file (one following along on another site's player is the
+/// screen's to place); otherwise it's the one picked here, else the one picked before getting here
 /// (`?source=`, which the episode before passes on), else the only one there is. Null asks.
 String? pickSource({required bool inParty, String? chosen, String? requested, required List<ViewerSource> choices}) {
   if (inParty) return 'drive';

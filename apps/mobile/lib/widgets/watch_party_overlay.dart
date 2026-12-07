@@ -12,6 +12,7 @@ import '../models/watch_party.dart';
 import '../platform_info.dart';
 import '../services/device_id_service.dart';
 import '../services/party_chat_controller.dart';
+import '../services/party_follow.dart';
 import '../services/party_sync_engine.dart';
 import '../services/watch_party_service.dart';
 import '../services/watch_party_sync_controller.dart';
@@ -27,6 +28,7 @@ const _syncTopic = 'watch-party-sync';
 const _statusTopic = 'watch-party-status';
 const _controlTopic = 'watch-party-control';
 const _reactionTopic = 'watch-party-reaction';
+const _followTopic = 'watch-party-follow';
 
 /// Watch Party: the LiveKit room, the roster, voice/video, chat, reactions — and the network half
 /// of playback sync. The player half (actually steering playback) lives in MediaKitVideoPlayer;
@@ -46,6 +48,14 @@ class WatchPartyOverlay extends StatefulWidget {
   final String? partyId;
   final ValueChanged<String?> onPartyIdChanged;
   final WatchPartySyncController syncController;
+
+  /// The player on screen when it's another site's (an any-player source or an embed): a party
+  /// started here plays there, following along. Null for the library's own file.
+  final String? source;
+
+  /// The party said where it plays from (null: the library's file) and where it has got to: on
+  /// joining, and whenever someone moves it to another source. The screen shows that player.
+  final void Function(String? source, double? positionSeconds)? onPartySource;
   final Widget child;
 
   const WatchPartyOverlay({
@@ -55,6 +65,8 @@ class WatchPartyOverlay extends StatefulWidget {
     required this.partyId,
     required this.onPartyIdChanged,
     required this.syncController,
+    this.source,
+    this.onPartySource,
     required this.child,
   });
 
@@ -83,7 +95,18 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
   bool _cameraEnabled = false;
   bool _panelOpen = false;
   bool _following = false; // navigating to the party's episode — don't trigger twice
-  int _heartbeatsSincePatch = 0;
+  // From 2, so the first heartbeat of a stretch reaches the server: it may be all a late joiner has.
+  int _heartbeatsSincePatch = 2;
+
+  /// Where the party plays from once joined: null is the library's own file, anything else a
+  /// follow-along party (services/party_follow.dart).
+  String? _partySource;
+  bool get _follow => _partySource != null;
+
+  /// Keeps the player's state when the panel docks beside it, which moves it in the tree: without
+  /// this another site's player would load again from the start.
+  final _childKey = GlobalKey();
+  Widget get _child => KeyedSubtree(key: _childKey, child: widget.child);
   final Map<String, _PeerStatus> _peerStatus = {};
 
   final List<FloatingReactionData> _reactions = [];
@@ -114,6 +137,7 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
         _participants = [];
         _pendingChoice = null;
         _panelOpen = false;
+        _partySource = null;
       });
       _publishChrome();
     } else {
@@ -150,6 +174,7 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
       await room.dispose();
     }
     _sync.configure(enabled: false, role: PartyPlaybackRole.none);
+    _sync.configureFollow(follow: false);
     if (notify) _publishChrome();
   }
 
@@ -171,6 +196,9 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
       if (joined.isHost && joined.deviceRole == 'main') return joined.participantIdentity;
       return joined.party.hostParticipantIdentity;
     }
+    // (Another site's player the web can play like anyone, so there the host leads wherever it is:
+    // party_follow.dart's followLeader, the same answer on every client.)
+    if (_follow) return followLeader(_participants, joined.party.hostParticipantIdentity);
     bool canPlay(WatchPartyParticipant p) => p.deviceRole == 'main' && p.clientKind != 'web';
     for (final p in _participants) {
       if (p.role == 'host' && canPlay(p)) return p.identity;
@@ -210,6 +238,13 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
       clock: _clock,
       broadcaster: _broadcastSyncState,
       onFollowFile: _followFile,
+    );
+    _sync.configureFollow(
+      follow: _follow,
+      identity: joined.participantIdentity,
+      rosterLine: _followRosterLine,
+      mover: _moveParty,
+      countdownSender: _sendCountdown,
     );
   }
 
@@ -252,6 +287,8 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
         fileId: state.fileId,
         audioTrack: state.audio,
         subtitleTrack: state.subtitle,
+        source: state.source,
+        movesSource: state.movesSource,
       ).then((_) {}, onError: (_) {});
     }
   }
@@ -259,9 +296,84 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
   void _broadcastStatus() {
     final room = _room;
     if (room == null) return;
-    final health = _sync.following ? _sync.health : SyncHealth.independent;
+    // Following along there's no "keep me in sync" to turn off: the bar reports how this device stands.
+    final health = _follow || _sync.following ? _sync.health : SyncHealth.independent;
     final payload = utf8.encode(jsonEncode({'type': 'status', 'health': health.name}));
     unawaited(room.localParticipant?.publishData(payload, reliable: false, topic: _statusTopic).catchError((_) {}));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Following along (services/party_follow.dart)
+
+  void _setPartySource(String? source, double? positionSeconds) {
+    if (!mounted) return;
+    setState(() => _partySource = source);
+    _reconfigureSync();
+    widget.onPartySource?.call(source, positionSeconds);
+  }
+
+  /// Takes the whole party to another title or another source: the server's copy first (a late
+  /// joiner reads it), then everyone in the room.
+  Future<bool> _moveParty({String? fileId, String? source, bool movesSource = false}) async {
+    final joined = _joined;
+    final room = _room;
+    if (joined == null || room == null || !_sync.canControl) return false;
+    try {
+      await WatchPartyService.updateState(
+        joined.party.id,
+        playing: false,
+        positionSeconds: 0,
+        playbackRate: 1,
+        fileId: fileId,
+        source: source,
+        movesSource: movesSource,
+      );
+    } catch (_) {
+      _pushToast("Couldn't move the party. Try again.");
+      return false;
+    }
+    final state = PartyPlaybackState(
+      kind: PartyStateKind.action,
+      playing: false,
+      positionSeconds: 0,
+      playbackRate: 1,
+      serverTimeMs: _clock.nowServerMs(),
+      fileId: fileId ?? widget.fileId,
+      senderIdentity: joined.participantIdentity,
+      source: source,
+      movesSource: movesSource,
+    );
+    unawaited(room.localParticipant
+        ?.publishData(utf8.encode(jsonEncode(state.toJson())), reliable: true, topic: _syncTopic)
+        .catchError((_) {}));
+    _sync.applyInbound(state);
+    if (movesSource && source != _partySource) _setPartySource(source, 0);
+    if (fileId != null && fileId != widget.fileId) _followFile(fileId);
+    return true;
+  }
+
+  void _sendCountdown() {
+    final room = _room;
+    if (room == null || !_sync.canControl) return;
+    final payload = utf8.encode(jsonEncode({'type': 'countdown', 'seconds': 3}));
+    unawaited(room.localParticipant?.publishData(payload, reliable: true, topic: _followTopic).catchError((_) {}));
+    _sync.showCountdown(3);
+  }
+
+  /// The other people's players in a line, for whoever leads. A device that has said nothing for a
+  /// while isn't taken to be in any state; voice-only devices have no player to speak of.
+  String _followRosterLine() {
+    final me = _joined?.participantIdentity;
+    final now = DateTime.now();
+    SyncHealth? healthOf(WatchPartyParticipant p) {
+      final status = _peerStatus[p.identity];
+      return status != null && now.difference(status.at) < const Duration(seconds: 15) ? status.health : null;
+    }
+
+    return followRosterLine([
+      for (final p in _participants)
+        if (p.identity != me && p.deviceRole == 'main') (name: p.label, health: healthOf(p)),
+    ]);
   }
 
   /// The party moved to another episode — reopen the player on it, still in the party.
@@ -296,6 +408,10 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
           context.pushReplacement('/watch/${result.party.fileId}?party=${result.party.id}');
           return;
         }
+        // The screen shows the party's player before anything else: the library's file, or the
+        // source it's following along on, started where the party has got to.
+        _partySource = result.party.source;
+        widget.onPartySource?.call(result.party.source, result.party.effectivePositionSeconds);
         await _connectRoom(result);
       } else {
         setState(() {
@@ -308,6 +424,8 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
         setState(() {
           _connecting = false;
         });
+        // The screen may be waiting to hear what the party plays: without a party, the file.
+        widget.onPartySource?.call(null, null);
         _pushToast("Couldn't join the watch party.");
       }
     }
@@ -469,9 +587,26 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
         // Actions from anyone holding control; heartbeats only from the leader, so two devices
         // with control never pull each other back and forth.
         final fromLeader = sender == _leaderIdentity();
-        final allowed = state.kind == PartyStateKind.heartbeat ? fromLeader : (fromLeader || _identityCanControl(sender));
+        // Following along, whoever with control last moved the party leads and sends the heartbeats
+        // (the follow bar keeps that to one device), so they're taken from any of them.
+        final allowed = state.kind == PartyStateKind.heartbeat && !_follow
+            ? fromLeader
+            : (fromLeader || _identityCanControl(sender));
         if (!allowed) return;
+        if (state.movesSource && state.source != _partySource) _setPartySource(state.source, 0);
         _sync.applyInbound(state);
+        // No player of ours is steering here to notice the party has gone to another title.
+        final fileId = state.fileId;
+        if (_follow && fileId != null && fileId != widget.fileId) _followFile(fileId);
+      case _followTopic:
+        if (sender == null || !(sender == _leaderIdentity() || _identityCanControl(sender))) return;
+        try {
+          final decoded = jsonDecode(utf8.decode(event.data));
+          if (decoded is Map && decoded['type'] == 'countdown') {
+            final seconds = decoded['seconds'];
+            _sync.showCountdown(seconds is num ? seconds.round().clamp(1, 10) : 3);
+          }
+        } catch (_) {}
     }
   }
 
@@ -531,7 +666,7 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
 
   Future<void> _startNewParty() async {
     try {
-      final party = await WatchPartyService.create(fileId: widget.fileId, title: widget.videoTitle);
+      final party = await WatchPartyService.create(fileId: widget.fileId, title: widget.videoTitle, source: widget.source);
       widget.onPartyIdChanged(party.id);
     } catch (_) {
       if (mounted) _pushToast("Couldn't start a watch party.");
@@ -556,6 +691,7 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
         _pendingChoice = null;
         _micEnabled = false;
         _cameraEnabled = false;
+        _partySource = null;
       });
     }
     widget.onPartyIdChanged(null);
@@ -768,7 +904,7 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
           Expanded(
             child: Stack(
               fit: StackFit.expand,
-              children: [widget.child, Positioned.fill(child: ReactionOverlay(reactions: _reactions)), toasts],
+              children: [_child, Positioned.fill(child: ReactionOverlay(reactions: _reactions)), toasts],
             ),
           ),
           TvPartyRail(
@@ -818,7 +954,7 @@ class _WatchPartyOverlayState extends State<WatchPartyOverlay> {
     final stage = Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
+        _child,
         if (_connected) Positioned.fill(child: ReactionOverlay(reactions: _reactions)),
         if (banner != null) Positioned(top: top, left: 12, right: 12, child: Center(child: banner)),
         toasts,
@@ -970,6 +1106,9 @@ class _PartyPanel extends StatelessWidget {
   static (String, Color) _pill(WatchPartyParticipant p, SyncHealth? health, bool isLeader) {
     if (health == SyncHealth.buffering) return ('buffering', AppColors.info);
     if (health == SyncHealth.catchingUp) return ('catching up', AppColors.amber);
+    if (health == SyncHealth.behind) return ('behind', AppColors.amber);
+    if (health == SyncHealth.ahead) return ('ahead', AppColors.amber);
+    if (health == SyncHealth.waiting) return ('not started', AppColors.textTertiary);
     if (health == SyncHealth.independent) return ('on their own', AppColors.textTertiary);
     if (p.role == 'host') return ('host', AppColors.amber);
     if (isLeader) return ('leading', AppColors.amber);

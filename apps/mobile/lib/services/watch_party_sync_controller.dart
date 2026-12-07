@@ -54,6 +54,26 @@ class WatchPartySyncController extends ChangeNotifier {
   // chrome when Back is pressed on the rail (rail -> chrome -> exit player).
   final tvChromeFocusNode = FocusNode(debugLabel: 'tv-chrome-anchor');
 
+  // Follow-along parties (party_follow.dart): the party plays in another site's player, which the
+  // overlay can't steer, so a bar by that player (widgets/party_follow_bar.dart) does the talking.
+  bool _follow = false;
+  String? _identity;
+  String Function()? _rosterLine;
+  Future<bool> Function({String? fileId, String? source, bool movesSource})? _mover;
+  VoidCallback? _countdownSender;
+
+  /// When the countdown someone started reaches "Play!"; null when none is running.
+  final ValueNotifier<DateTime?> countdownEndsAt = ValueNotifier(null);
+
+  /// The party is on another site's player.
+  bool get follow => _follow;
+
+  /// This device's identity in the room, to tell its own states from the others'.
+  String? get identity => _identity;
+
+  /// The other people's players in a line, for whoever leads ("Everyone's in sync").
+  String rosterLine() => _rosterLine?.call() ?? '';
+
   bool get enabled => _enabled;
   PartyPlaybackRole get role => _role;
   bool get isLeader => _role == PartyPlaybackRole.leader;
@@ -79,6 +99,7 @@ class WatchPartySyncController extends ChangeNotifier {
 
   @override
   void dispose() {
+    countdownEndsAt.dispose();
     tvChromeFocusNode.dispose();
     super.dispose();
   }
@@ -106,6 +127,46 @@ class WatchPartySyncController extends ChangeNotifier {
     }
     if (changed) notifyListeners();
   }
+
+  /// Called by the overlay with [configure]: whether the party follows along, and its ways to move
+  /// the whole party and to count everyone in.
+  void configureFollow({
+    required bool follow,
+    String? identity,
+    String Function()? rosterLine,
+    Future<bool> Function({String? fileId, String? source, bool movesSource})? mover,
+    VoidCallback? countdownSender,
+  }) {
+    final changed = _follow != follow || _identity != identity;
+    _follow = follow;
+    _identity = identity;
+    _rosterLine = rosterLine;
+    _mover = mover;
+    _countdownSender = countdownSender;
+    if (!follow) countdownEndsAt.value = null;
+    if (changed) notifyListeners();
+  }
+
+  /// Following along: what this device's player is doing becomes the party's state. Unlike
+  /// [announce], heartbeats go out from whichever device leads at the moment, which the follow bar
+  /// decides (the last one to do something the party wasn't already doing).
+  Future<void> announceFollow(PartyPlaybackState state) async {
+    final broadcaster = _broadcaster;
+    if (!_enabled || !canControl || broadcaster == null) return;
+    _target = state;
+    await broadcaster(state);
+  }
+
+  /// Takes the whole party to another title (the next episode) or another source. False when it
+  /// couldn't be done.
+  Future<bool> moveParty({String? fileId, String? source, bool movesSource = false}) async =>
+      await _mover?.call(fileId: fileId, source: source, movesSource: movesSource) ?? false;
+
+  /// Counts everyone in: 3-2-1 on every device, so they all press play together.
+  void startCountdown() => _countdownSender?.call();
+
+  /// A countdown has started, here or on another device.
+  void showCountdown(int seconds) => countdownEndsAt.value = DateTime.now().add(Duration(seconds: seconds));
 
   /// The party chrome the player renders in its own top bar.
   void configureChrome({

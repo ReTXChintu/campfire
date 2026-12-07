@@ -7,6 +7,10 @@ class WatchParty {
   final String id;
   final String roomName;
   final String fileId;
+
+  /// The player everyone plays it from; null is the library's own file (also what a backend from
+  /// before this sends). Anything else is a follow-along party (services/party_follow.dart).
+  final String? source;
   final String? title;
   final String hostUserId;
   final String hostParticipantIdentity;
@@ -27,6 +31,7 @@ class WatchParty {
     required this.id,
     required this.roomName,
     required this.fileId,
+    this.source,
     required this.title,
     required this.hostUserId,
     required this.hostParticipantIdentity,
@@ -46,6 +51,7 @@ class WatchParty {
         id: json['id'] as String,
         roomName: json['roomName'] as String,
         fileId: json['fileId'] as String,
+        source: json['source'] is String && (json['source'] as String).isNotEmpty ? json['source'] as String : null,
         title: json['title'] as String?,
         hostUserId: json['hostUserId'] as String,
         hostParticipantIdentity: json['hostParticipantIdentity'] as String,

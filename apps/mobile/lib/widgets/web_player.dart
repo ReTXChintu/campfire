@@ -9,7 +9,10 @@ import '../config.dart';
 import '../models/catalog.dart';
 import '../platform_info.dart';
 import '../services/catalog_service.dart';
+import '../services/party_follow.dart';
+import '../services/watch_party_sync_controller.dart';
 import '../theme/app_theme.dart';
+import 'party_follow_bar.dart';
 
 /// Nothing at all after this long means the provider can't be reached from here.
 const _loadTimeout = Duration(seconds: 12);
@@ -170,8 +173,9 @@ FrameMessage? readFrameMessage(String host, String raw) {
 }
 
 /// Plays a title in another site's own player (an embed set on the title, or an any-player source)
-/// inside a web view, calling [onFailed] when that says it can't or the site doesn't load. No watch
-/// party, tracks or Campfire controls here; a Zoryva player reports progress, which is saved.
+/// inside a web view, calling [onFailed] when that says it can't or the site doesn't load. No
+/// tracks or Campfire controls here; a Zoryva player reports progress, which is saved, and a watch
+/// party follows along with it ([PartyFollowBar]) without being able to press anything in it.
 class WebPlayer extends StatefulWidget {
   final VideoResponse video;
   final PlayerOption player;
@@ -192,6 +196,16 @@ class WebPlayer extends StatefulWidget {
   /// Plays the next episode from the same source.
   final VoidCallback? onNext;
 
+  /// The watch party's channel, when a party can be started or joined from this player: its
+  /// button goes in the bar.
+  final WatchPartySyncController? party;
+
+  /// In a party that follows along on this player (services/party_follow.dart).
+  final bool following;
+
+  /// Reloads the player at the party's position.
+  final void Function(double positionSeconds)? onJump;
+
   const WebPlayer({
     super.key,
     required this.video,
@@ -202,6 +216,9 @@ class WebPlayer extends StatefulWidget {
     required this.onFailed,
     required this.onExit,
     this.onNext,
+    this.party,
+    this.following = false,
+    this.onJump,
   });
 
   @override
@@ -222,6 +239,9 @@ class _WebPlayerState extends State<WebPlayer> {
   FrameProgress? _last;
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// Everything the player announces, for a party's follow bar.
+  final _updates = StreamController<FrameUpdate>.broadcast();
+
   late final String _url =
       widget.player.kind == PlayerKind.frame ? zoryvaUrlAt(widget.player.url!, widget.startAt) : widget.player.url!;
   late final String _host = Uri.tryParse(_url)?.host ?? '';
@@ -239,6 +259,7 @@ class _WebPlayerState extends State<WebPlayer> {
   @override
   void dispose() {
     _timeout?.cancel();
+    _updates.close();
     _save(force: true);
     if (_fullscreen) windowManager.setFullScreen(false);
     if (Platform.isAndroid && !isAndroidTv) {
@@ -284,8 +305,9 @@ class _WebPlayerState extends State<WebPlayer> {
       case FrameClosed():
         _save(force: true);
         widget.onExit();
-      case FrameProgress progress when const ['timeupdate', 'pause', 'seeked', 'ended'].contains(progress.event):
-        if (progress.duration <= 0) return;
+      case FrameProgress progress:
+        if (!_updates.isClosed) _updates.add((event: progress.event, currentTime: progress.currentTime));
+        if (!const ['timeupdate', 'pause', 'seeked', 'ended'].contains(progress.event) || progress.duration <= 0) return;
         _last = progress;
         _save(force: progress.event != 'timeupdate');
       case FrameFailed():
@@ -395,10 +417,25 @@ class _WebPlayerState extends State<WebPlayer> {
         child: Column(
           children: [
             if (!bare && !_pageFullscreen) _bar(title),
+            // In a party the bar that says where everyone is stays, even on a phone held sideways:
+            // it's the only thing keeping this player in step.
+            if (widget.following && widget.party != null && !_pageFullscreen)
+              PartyFollowBar(
+                sync: widget.party!,
+                updates: _updates.stream,
+                fileId: widget.video.fileId,
+                sourceName: widget.player.name,
+                announces: widget.player.kind == PlayerKind.frame && frameAnnounces(_url),
+                onJump: widget.player.kind == PlayerKind.frame && zoryvaUrlAt(widget.player.url!, 60) != widget.player.url
+                    ? widget.onJump
+                    : null,
+              ),
             Expanded(
               child: Stack(
                 children: [
                   Positioned.fill(child: view),
+                  if (widget.following && widget.party != null)
+                    Positioned.fill(child: PartyCountdownOverlay(sync: widget.party!)),
                   for (final id in _popups)
                     Positioned(
                       key: ValueKey(id),
@@ -463,6 +500,24 @@ class _WebPlayerState extends State<WebPlayer> {
               ],
             ),
           ),
+          if (widget.party != null)
+            ListenableBuilder(
+              listenable: widget.party!,
+              builder: (context, _) {
+                final party = widget.party!;
+                final people = party.memberCount;
+                return IconButton(
+                  tooltip: people > 0 ? 'Watch party ($people here)' : 'Watch party',
+                  icon: Badge(
+                    isLabelVisible: people > 0,
+                    label: Text(party.unreadChat > 0 ? '${party.unreadChat}' : '$people'),
+                    backgroundColor: party.unreadChat > 0 ? AppColors.accent : AppColors.live,
+                    child: Icon(Icons.groups_outlined, color: people > 0 ? AppColors.live : AppColors.foreground),
+                  ),
+                  onPressed: party.openPartyUi,
+                );
+              },
+            ),
           if (others.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: 'Play from another source',

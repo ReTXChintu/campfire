@@ -91,6 +91,11 @@ class PartyPlaybackState {
   final PartyTrackChoice? subtitle;
   final String? senderIdentity;
 
+  /// The party's source, only when the sender is moving it to another one ([movesSource]): null
+  /// is the library's own file.
+  final String? source;
+  final bool movesSource;
+
   const PartyPlaybackState({
     required this.kind,
     required this.playing,
@@ -101,6 +106,8 @@ class PartyPlaybackState {
     this.audio,
     this.subtitle,
     this.senderIdentity,
+    this.source,
+    this.movesSource = false,
   });
 
   /// Where the video should be at server time [serverNowMs].
@@ -121,6 +128,8 @@ class PartyPlaybackState {
         audio: audio,
         subtitle: subtitle,
         senderIdentity: senderIdentity ?? this.senderIdentity,
+        source: source,
+        movesSource: movesSource,
       );
 
   /// The `watch-party-sync` data-channel payload. `type`/`playing`/`positionSeconds`/
@@ -137,6 +146,7 @@ class PartyPlaybackState {
         'fileId': fileId,
         'audioTrack': audio?.toJson(),
         'subtitleTrack': subtitle?.toJson(),
+        if (movesSource) 'source': source,
       };
 
   /// Parses a data-channel payload. A sender too old to include `serverTimeMs` is timed by
@@ -168,6 +178,8 @@ class PartyPlaybackState {
       audio: PartyTrackChoice.fromJson(value['audioTrack']),
       subtitle: PartyTrackChoice.fromJson(value['subtitleTrack']),
       senderIdentity: senderIdentity,
+      source: value['source'] is String && (value['source'] as String).isNotEmpty ? value['source'] as String : null,
+      movesSource: value.containsKey('source'),
     );
   }
 }
@@ -226,7 +238,9 @@ class SyncCorrection {
 }
 
 /// How in-sync this device is, for the roster's per-person pill.
-enum SyncHealth { synced, catchingUp, buffering, paused, independent }
+/// The last three are a follow-along party's (party_follow.dart), where a device isn't steered and
+/// says which way it's off instead.
+enum SyncHealth { synced, catchingUp, buffering, paused, independent, behind, ahead, waiting }
 
 class PartySyncEngine {
   /// Beyond this, drift is fixed with one seek rather than a rate nudge.
