@@ -280,6 +280,30 @@ try {
   check("and what's liked already", !(await suggested()).includes("ep1"), await suggested());
   check("but still suggests", (await suggested()).length > 0);
 
+  // --- the month and year in review (lib/recap.ts) ---
+  const recapper = await signUp("recapper");
+  const played = (fileId, parentFolderId, positionSeconds, durationSeconds) =>
+    api("/api/progress", { token: recapper, method: "POST", body: { fileId, parentFolderId, positionSeconds, durationSeconds } });
+  const review = async (period, token = recapper) => (await api(`/api/recap${period ? `?period=${period}` : ""}`, { token })).body;
+  check("a review needs signing in", (await api("/api/recap")).status === 401);
+  const blank = await review("month");
+  check("nothing watched is an empty month", blank.minutes === 0 && blank.titles.length === 0 && /^[A-Z][a-z]+ \d{4}$/.test(blank.label), blank);
+  await played("b", ROOT, 30 * 60, 100 * 60); // half an hour of a film
+  await played("ep1", "show", 60 * 60, 60 * 60); // two whole episodes
+  await played("ep2", "show", 60 * 60, 60 * 60);
+  await played("tmdb:movie:900", "title", 45 * 60, 90 * 60); // and a film from outside the library
+  await played("f", ROOT, 80 * 60, 80 * 60); // one watched long ago
+  await db.collection("watchProgress").updateOne({ userId: "recapper@smoke.test", fileId: "f" }, { $set: { updatedAt: new Date(Date.now() - 400 * 86_400_000) } });
+  const month = await review();
+  check("the month adds up what was played in it", month.period === "month" && month.minutes === 195 && month.films === 2 && month.series === 1 && month.episodes === 2, month);
+  check("most watched first, a series with its episodes", month.titles[0]?.title === "Space Show" && month.titles[0].episodes === 2 && month.titles[0].minutes === 120 && month.titles[0].target.id === "show", month.titles);
+  check("a title outside the library is in it", month.titles.some((t) => t.title === "Elsewhere" && t.target.kind === "title" && t.minutes === 45), month.titles);
+  check("what was watched long ago isn't", !month.titles.some((t) => t.title === "Film Sci-Fi"), month.titles);
+  check("genres by time", month.genres[0]?.name === "Sci-Fi & Fantasy" && month.genres[0].minutes === 120 && month.genres.find((g) => g.name === "Action")?.minutes === 75, month.genres);
+  const year = await review("year");
+  check("the year is called by its number", year.period === "year" && /^\d{4}$/.test(year.label) && year.minutes >= month.minutes, year);
+  check("another viewer's is their own", (await review("month", other)).titles.every((t) => t.title !== "Elsewhere"));
+
   if (HOLD) {
     await db.collection("watchProgress").deleteMany({ fileId: "b" });
     console.log(`HOLD ${JSON.stringify({ base: BASE, viewer, other })}`);

@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/join_party_action.dart';
 import '../widgets/age_limit_sheet.dart';
+import '../widgets/recap_sheet.dart';
 import '../widgets/taste_sheet.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/ui_kit.dart';
@@ -175,6 +176,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 title: 'Join a watch party',
                 subtitle: 'Enter a code someone shared with you',
                 onTap: () => promptJoinWatchParty(context),
+              ),
+              const _GroupLabel('Your watching'),
+              SettingsRow(
+                icon: Icons.insights_outlined,
+                title: 'Month and year in review',
+                subtitle: 'How much you watched, and of what',
+                onTap: () => showRecapSheet(context),
               ),
               // Only a backend that asks for a taste has one to edit.
               if (user != null && (user.taste != null || user.needsTaste)) ...[

@@ -19,6 +19,7 @@
 // --list takes only My list: Home's row, the list's own page (desktop, phone) and the button in a title's panel.
 // --bell takes only the notification bell: its dot, and the inbox open (desktop, phone).
 // --elsewhere takes only "Watching elsewhere": Home's row, a title's tracking control, and Settings' Netflix import.
+// --recap takes only the month and year in review, with some made-up watching (desktop, phone).
 // --dev serves the web app with Vite's dev server instead of a production build: React's
 // StrictMode then mounts every effect twice, which catches cleanup bugs a build never shows.
 //
@@ -44,6 +45,7 @@ const MUSIC_ONLY = process.argv.includes("--music");
 const LIST_ONLY = process.argv.includes("--list");
 const BELL_ONLY = process.argv.includes("--bell");
 const ELSEWHERE_ONLY = process.argv.includes("--elsewhere");
+const RECAP_ONLY = process.argv.includes("--recap");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
 const PROD = args[1] || "http://187.127.179.114:50001";
@@ -240,6 +242,27 @@ try {
       then: `document.querySelector('main [role=button][aria-label^="Play"]')?.click()`,
     });
     throw Object.assign(new Error("music only"), { done: true });
+  }
+  if (RECAP_ONLY) {
+    await fetch(`http://127.0.0.1:${API_PORT}/auth/me/taste`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ genres: [], languages: [], services: [] }),
+    });
+    const userId = envValue("ADMIN_EMAIL").toLowerCase();
+    const rootId = envValue("DRIVE_ROOT_FOLDER_ID");
+    const published = videos.filter((v) => v.status === "published");
+    const films = published.filter((v) => v.parentFolderId === rootId).slice(0, 5);
+    const episodes = published.filter((v) => v.parentFolderId !== rootId).slice(0, 40);
+    const row = (v, i, done) => ({
+      userId, fileId: v._id, parentFolderId: v.parentFolderId, durationSeconds: v.durationSeconds || 2700,
+      positionSeconds: done ? v.durationSeconds || 2700 : 900, completed: done, updatedAt: new Date(Date.now() - i * 3_600_000),
+    });
+    await db.collection("watchProgress").insertMany([...films.map((v, i) => row(v, i, i % 2 === 0)), ...episodes.map((v, i) => row(v, i + 5, true))]);
+    await shot("recap-month", 1440, 900, { path: "/recap" });
+    await shot("recap-year", 1440, 900, { path: "/recap?period=year", scrollY: 300 });
+    await shot("recap-phone", 390, 844, { path: "/recap" });
+    throw Object.assign(new Error("recap only"), { done: true });
   }
   if (ELSEWHERE_ONLY) {
     const put = (path, body) =>

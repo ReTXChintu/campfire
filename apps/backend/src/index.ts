@@ -36,6 +36,7 @@ import opinionRoutes from "./routes/opinions";
 import watchlistRoutes from "./routes/watchlist";
 import notificationRoutes from "./routes/notifications";
 import trackingRoutes from "./routes/tracking";
+import recapRoutes from "./routes/recap";
 import { ensureIndexes as ensureTrackingIndexes } from "./lib/tracking";
 import { ensureIndexes as ensureNotificationIndexes } from "./lib/notifications";
 import { startAiringChecks } from "./lib/airings";
@@ -88,6 +89,7 @@ app.use("/api/opinions", opinionRoutes);
 app.use("/api/watchlist", watchlistRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/tracking", trackingRoutes);
+app.use("/api/recap", recapRoutes);
 app.use("/api/sources", sourceRoutes);
 app.use("/api/source-stream", sourceStreamRoutes);
 

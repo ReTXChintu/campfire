@@ -173,6 +173,13 @@ export default function TopBar() {
                     </div>
                     <div className="p-1.5">
                       <Link
+                        to="/recap"
+                        role="menuitem"
+                        className="block rounded-lg px-3 py-2.5 text-sm text-text-secondary transition hover:bg-surface hover:text-white"
+                      >
+                        Your month in review
+                      </Link>
+                      <Link
                         to="/settings"
                         role="menuitem"
                         className="block rounded-lg px-3 py-2.5 text-sm text-text-secondary transition hover:bg-surface hover:text-white"
