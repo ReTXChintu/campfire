@@ -416,7 +416,11 @@ class _WebPlayerState extends State<WebPlayer> {
         right: !bare,
         child: Column(
           children: [
-            if (!bare && !_pageFullscreen) _bar(title),
+            if (!bare && !_pageFullscreen)
+              // Who may move a party on changes as control is given and taken.
+              widget.party == null
+                  ? _bar(title)
+                  : ListenableBuilder(listenable: widget.party!, builder: (context, _) => _bar(title)),
             // In a party the bar that says where everyone is stays, even on a phone held sideways:
             // it's the only thing keeping this player in step.
             if (widget.following && widget.party != null && !_pageFullscreen)
@@ -465,7 +469,10 @@ class _WebPlayerState extends State<WebPlayer> {
       );
 
   Widget _bar(String title) {
-    final others = widget.others;
+    // Following along in a party, another source or the next episode is everyone's: only someone
+    // with control is offered them.
+    final leads = !widget.following || (widget.party?.canControl ?? false);
+    final others = leads ? widget.others : const <ViewerSource>[];
     return Container(
       color: AppColors.bgElevated,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -532,7 +539,7 @@ class _WebPlayerState extends State<WebPlayer> {
                   ),
               ],
             ),
-          if (widget.onNext != null)
+          if (widget.onNext != null && leads)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: FilledButton(

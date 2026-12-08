@@ -29,6 +29,24 @@ static void MoveOldAppData(const KNOWNFOLDERID &folder) {
   }
 }
 
+// WebView2 keeps its browser profile in a folder beside the exe unless told otherwise, and an
+// installed app's folder (Program Files) can't be written to: every web view then fails to start
+// ("Access is denied") and other sites' players never load. So the profile goes with the app's
+// other per-user data. A build folder can be written to, so this only ever shows in an installed
+// app: try a change to the web view from a folder that can't be (or from the installer).
+static void UseWritableWebViewFolder() {
+  if (::GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", nullptr, 0) > 0) return;
+  PWSTR base = nullptr;
+  if (FAILED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &base))) {
+    ::CoTaskMemFree(base);
+    return;
+  }
+  const std::wstring folder = std::wstring(base) + L"\\io.iboon\\Campfire\\WebView2";
+  ::CoTaskMemFree(base);
+  ::SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
+  ::SetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", folder.c_str());
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // Attach to console when present (e.g., 'flutter run') or create a
@@ -43,6 +61,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   MoveOldAppData(FOLDERID_RoamingAppData);
   MoveOldAppData(FOLDERID_LocalAppData);
+  UseWritableWebViewFolder();
 
   flutter::DartProject project(L"data");
 

@@ -157,8 +157,7 @@ class _WatchScreenState extends State<WatchScreen> {
               ),
             );
           }
-          // The party's roles change what the player offers (who may move the party on).
-          return ListenableBuilder(listenable: _syncController, builder: (context, _) => _player(snapshot.data!));
+          return _player(snapshot.data!);
         },
       ),
     );
@@ -243,9 +242,8 @@ class _WatchScreenState extends State<WatchScreen> {
 
     if (player != null && player.isWeb && (following || !inParty)) {
       _webShown = player.id;
-      // In a party the next episode and a change of source are the whole party's, so only someone
-      // with control is offered them, and they take everyone along.
-      final leads = _syncController.canControl;
+      // In a party the next episode and a change of source are the whole party's: they take everyone
+      // along, and the player offers them only to someone with control.
       return party(
         source: player.id,
         child: WebPlayer(
@@ -253,7 +251,7 @@ class _WatchScreenState extends State<WatchScreen> {
           video: video,
           player: player,
           startAt: _startAt ?? (video.initialCompleted ? 0 : video.initialPositionSeconds),
-          others: following && !leads ? const [] : others,
+          others: others,
           onSelect: following
               ? (id, _) => _syncController.moveParty(source: id == 'drive' ? null : id, movesSource: true)
               : _select,
@@ -262,7 +260,7 @@ class _WatchScreenState extends State<WatchScreen> {
           onNext: next == null
               ? null
               : following
-                  ? (leads ? () => _syncController.moveParty(fileId: next) : null)
+                  ? () => _syncController.moveParty(fileId: next)
                   : () => context.pushReplacement(_withSource('/watch/$next', player.id)),
           party: _syncController,
           following: following,
