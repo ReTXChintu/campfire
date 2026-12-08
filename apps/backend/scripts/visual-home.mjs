@@ -18,6 +18,8 @@
 // --taste takes only the taste question (desktop, phone), Home after answering it, and its Settings panel.
 // --list takes only My list: Home's row, the list's own page (desktop, phone) and the button in a title's panel.
 // --bell takes only the notification bell: its dot, and the inbox open (desktop, phone).
+// --services takes only "Watch on a service you have": a title's panel and the Play page with the
+// service first, and the question asked on coming back from one.
 // --elsewhere takes only "Watching elsewhere": Home's row, a title's tracking control, and Settings' Netflix import.
 // --recap takes only the month and year in review, with some made-up watching (desktop, phone).
 // --dev serves the web app with Vite's dev server instead of a production build: React's
@@ -45,6 +47,7 @@ const MUSIC_ONLY = process.argv.includes("--music");
 const LIST_ONLY = process.argv.includes("--list");
 const BELL_ONLY = process.argv.includes("--bell");
 const ELSEWHERE_ONLY = process.argv.includes("--elsewhere");
+const SERVICES_ONLY = process.argv.includes("--services");
 const RECAP_ONLY = process.argv.includes("--recap");
 const DEV = process.argv.includes("--dev");
 const OUT = args[0] || "visual-out";
@@ -263,6 +266,25 @@ try {
     await shot("recap-year", 1440, 900, { path: "/recap?period=year", scrollY: 300 });
     await shot("recap-phone", 390, 844, { path: "/recap" });
     throw Object.assign(new Error("recap only"), { done: true });
+  }
+  if (SERVICES_ONLY) {
+    const put = (path, body) =>
+      fetch(`http://127.0.0.1:${API_PORT}${path}`, {
+        method: "PUT",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    // Netflix, Prime Video and JioHotstar are this viewer's.
+    await put("/auth/me/taste", { genres: [], languages: [], services: [8, 119, 2336] });
+    await put("/api/tracking/tv/60574", { service: "Netflix", season: 1, episode: 2 });
+    await shot("services-panel", 1440, 900, { path: "/list?title=tv-60574" });
+    await shot("services-panel-phone", 390, 844, { path: "/list?title=tv-60574" });
+    await shot("services-play", 1440, 900, { path: "/play/tv/60574" });
+    // Left for Netflix twenty minutes ago, and now back.
+    const back = `localStorage.setItem("campfire_opened_elsewhere", JSON.stringify({ type: "tv", id: "60574", service: "Netflix", at: Date.now() - 20 * 60000 })); window.dispatchEvent(new Event("focus"))`;
+    await shot("services-back", 1440, 900, { path: "/list", then: back });
+    await shot("services-back-phone", 390, 844, { path: "/list", then: back });
+    throw Object.assign(new Error("services only"), { done: true });
   }
   if (ELSEWHERE_ONLY) {
     const put = (path, body) =>

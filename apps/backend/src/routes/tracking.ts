@@ -3,6 +3,7 @@ import { requireAuth } from "../middleware/auth";
 import { isTmdbId } from "../lib/explore";
 import { importNetflixHistory } from "../lib/netflixImport";
 import { listTracked, parseTrackChange, setTracked, stopTracking, watchedNext } from "../lib/tracking";
+import { refreshTraktPlayback } from "../lib/trakt";
 
 /**
  * Watching elsewhere (lib/tracking.ts): titles the viewer is watching on other services, by hand.
@@ -25,7 +26,11 @@ function titleOf(req: express.Request, res: express.Response): { type: "movie" |
 }
 
 router.get("/", requireAuth, (req, res, next) => {
-  listTracked(req.authUser!.userId)
+  const userId = req.authUser!.userId;
+  // A viewer linked to Trakt sees where they last stopped there; the list waits a moment for it,
+  // no longer (it's asked for at most every ten minutes, and shows next time otherwise).
+  Promise.race([refreshTraktPlayback(userId), new Promise((resolve) => setTimeout(resolve, 1500))])
+    .then(() => listTracked(userId))
     .then((items) => res.json({ items }))
     .catch(next);
 });

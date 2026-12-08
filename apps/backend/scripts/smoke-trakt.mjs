@@ -50,6 +50,16 @@ let approved = false;
 let revoked = false;
 let liveToken = "access-1";
 const seen = { calls: [], history: [], refreshes: 0, badHeaders: 0 };
+// What Trakt keeps when playback stops partway (a scrobbler leaves it there).
+const playback = [
+  { progress: 43.2, paused_at: "2026-12-01T10:00:00.000Z", type: "movie", movie: ids(104) },
+  { progress: 60, paused_at: "2026-12-01T11:00:00.000Z", type: "episode", show: ids(500), episode: { season: 2, number: 2 } },
+  // An episode already watched past, a film as good as finished, and one Trakt can't name.
+  { progress: 30, paused_at: "2026-12-02T11:00:00.000Z", type: "episode", show: ids(500), episode: { season: 1, number: 3 } },
+  { progress: 97, paused_at: "2026-12-01T12:00:00.000Z", type: "movie", movie: ids(105) },
+  { progress: 50, paused_at: "2026-12-01T12:00:00.000Z", type: "episode", show: { ids: { tmdb: null } }, episode: { season: 1, number: 1 } },
+  { progress: 12, paused_at: "2026-12-01T13:00:00.000Z", type: "episode", show: ids(504), episode: { season: 1, number: 1 } },
+];
 const trakt = createServer((req, res) => {
   const url = new URL(req.url, "http://mock");
   let raw = "";
@@ -85,6 +95,7 @@ const trakt = createServer((req, res) => {
     if (url.pathname === "/sync/ratings/shows") return json(200, [{ rating: 3, show: ids(501) }]);
     if (url.pathname === "/sync/watchlist/movies") return json(200, [{ movie: ids(102) }]);
     if (url.pathname === "/sync/watchlist/shows") return json(200, [{ show: ids(503) }]);
+    if (url.pathname === "/sync/playback") return json(200, playback);
     if (url.pathname === "/sync/history" && req.method === "POST") {
       seen.history.push(body);
       return json(201, { added: {} });
@@ -102,7 +113,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
   env: {
     ...process.env, PORT: String(PORT), MONGODB_DB_NAME: DB_NAME, ARTWORK_DIR: artworkDir, TRICKPLAY: "off", RATE_LIMITS: "off",
     TMDB_API_KEY: "mock", TMDB_API_BASE: `http://127.0.0.1:${TMDB_PORT}`,
-    TRAKT_CLIENT_ID: "smoke-client", TRAKT_CLIENT_SECRET: "smoke-secret", TRAKT_API_BASE: `http://127.0.0.1:${TRAKT_PORT}`,
+    TRAKT_CLIENT_ID: "smoke-client", TRAKT_CLIENT_SECRET: "smoke-secret", TRAKT_API_BASE: `http://127.0.0.1:${TRAKT_PORT}`, TRAKT_PLAYBACK_EVERY_MS: "1",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -179,6 +190,14 @@ try {
   const show = tracked.find((t) => t.tmdbId === "500");
   check("a watched series is tracked at its latest episode, specials aside", show?.season === 2 && show.episode === 1 && show.service === "Trakt" && show.next?.episode === 2, show);
   check("another too", tracked.find((t) => t.tmdbId === "502")?.episode === 2);
+  // ---- stopped partway ----
+  check("what was stopped partway is counted", s.lastSync.fromTrakt.inProgress === 3, s.lastSync.fromTrakt);
+  const film = tracked.find((t) => t.tmdbId === "104");
+  check("a film stopped partway is tracked with how far", film?.paused?.percent === 43 && film.paused.season === null && film.service === "Trakt", film);
+  check("an episode stopped partway shows on its series", show?.paused?.season === 2 && show.paused.episode === 2 && show.paused.percent === 60, show?.paused);
+  const fresh = tracked.find((t) => t.tmdbId === "504");
+  check("a series only started is tracked from it", fresh?.season === null && fresh.paused?.episode === 1 && fresh.paused.percent === 12, fresh);
+  check("something as good as finished isn't", !tracked.some((t) => t.tmdbId === "105"));
   const opinions = (await api("/api/opinions", { token: viewer })).body.opinions;
   const opinion = (type, id) => opinions.find((o) => o.type === type && o.id === id);
   check("a high rating is a like", opinion("movie", "101")?.rating === "like", opinion("movie", "101"));
@@ -202,6 +221,12 @@ try {
   await post("/api/trakt/sync");
   const kept = (await api("/api/tracking", { token: viewer })).body.items.find((t) => t.tmdbId === "500");
   check("a place kept by hand that's further on stays", kept?.season === 3 && kept.episode === 1 && kept.service === "Trakt", kept);
+  check("and the episode stopped at before it is no longer where to carry on", kept?.paused === null, kept?.paused);
+  // Between syncs, opening the list asks Trakt where they've got to.
+  playback[0] = { progress: 70.6, paused_at: "2026-12-03T10:00:00.000Z", type: "movie", movie: ids(104) };
+  await sleep(20);
+  const later = (await api("/api/tracking", { token: viewer })).body.items.find((t) => t.tmdbId === "104");
+  check("opening the list brings the latest position", later?.paused?.percent === 71, later?.paused);
   await put("/api/opinions/movie/201", { watched: true });
   const more = await post("/api/trakt/sync");
   check("something new watched here goes on the next sync", more.body.toTrakt.films === 1 && seen.history.length === 2 && seen.history[1].movies[0].ids.tmdb === 201, more.body);
@@ -216,6 +241,8 @@ try {
   check("a link Trakt has revoked fails", (await post("/api/trakt/sync")).status === 502);
   s = await status();
   check("and is over, saying so", s.linked === false && /link your account again/i.test(s.lastError ?? ""), s);
+  const listed = await api("/api/tracking", { token: viewer });
+  check("the list still answers, with what it had", listed.status === 200 && listed.body.items.find((t) => t.tmdbId === "104")?.paused?.percent === 71, listed.status);
   check("what came from Trakt stays", (await api("/api/watchlist", { token: viewer })).body.items.length === 2);
   revoked = false;
 

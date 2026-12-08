@@ -4,7 +4,7 @@ import { setOpinion, viewerTitles } from "./opinions";
 import type { WatchProgress } from "./progress";
 import { seal, unseal } from "./secretBox";
 import { parseTitleId } from "./tmdbRef";
-import { listTracked, setTracked } from "./tracking";
+import { listTracked, setPaused, setTracked } from "./tracking";
 import { savedKeys, setSaved } from "./watchlist";
 
 /**
@@ -40,7 +40,9 @@ type LinkDoc = {
 };
 
 export type TraktSync = {
-  fromTrakt: { films: number; series: number; ratings: number; watchlist: number };
+  /** `inProgress`: films and episodes Trakt says were stopped partway (absent from a sync made
+   * before this was read). */
+  fromTrakt: { films: number; series: number; ratings: number; watchlist: number; inProgress?: number };
   toTrakt: { films: number; episodes: number };
 };
 
@@ -200,6 +202,58 @@ type WatchedShow = { show?: Ids; seasons?: { number: number; episodes?: { number
 
 const tmdbOf = (item: Ids | undefined) => (item?.ids?.tmdb ? String(item.ids.tmdb) : null);
 
+/** What Trakt keeps when playback is paused or stopped partway: a scrobbler (the browser extension
+ * that reports what plays on Netflix, Prime Video and the like) leaves the position there. */
+type Playback = {
+  progress?: number;
+  paused_at?: string;
+  type?: string;
+  movie?: Ids;
+  show?: Ids;
+  episode?: { season?: number; number?: number };
+};
+
+/** Notes each of them on the viewer's tracked titles (lib/tracking.ts's `paused`); how many were news. */
+async function applyPlayback(userId: string, items: Playback[]): Promise<number> {
+  let noted = 0;
+  for (const item of items) {
+    const percent = Number(item.progress);
+    const said = item.paused_at ? new Date(item.paused_at) : null;
+    const at = said && !Number.isNaN(said.getTime()) ? said : new Date();
+    if (!Number.isFinite(percent)) continue;
+    if (item.type === "movie") {
+      const id = tmdbOf(item.movie);
+      if (id && (await setPaused(userId, "movie", id, { season: null, episode: null, percent, at }, "Trakt"))) noted++;
+    } else if (item.type === "episode") {
+      const id = tmdbOf(item.show);
+      const season = item.episode?.season;
+      const episode = item.episode?.number;
+      if (!id || !Number.isInteger(season) || !Number.isInteger(episode) || season! < 1 || episode! < 1) continue;
+      if (await setPaused(userId, "tv", id, { season: season!, episode: episode!, percent, at }, "Trakt")) noted++;
+    }
+  }
+  return noted;
+}
+
+// (TRAKT_PLAYBACK_EVERY_MS is the smoke test's, so it needn't wait ten minutes.)
+const PLAYBACK_EVERY_MS = Number(process.env.TRAKT_PLAYBACK_EVERY_MS ?? 10 * 60_000);
+const playbackAsked = new Map<string, number>();
+
+/** Between full syncs, just where a linked viewer has stopped partway: asked for when they look at
+ * what they're watching elsewhere (routes/tracking.ts), at most every ten minutes each. Never throws. */
+export async function refreshTraktPlayback(userId: string): Promise<void> {
+  if (!traktAvailable() || Date.now() - (playbackAsked.get(userId) ?? 0) < PLAYBACK_EVERY_MS) return;
+  playbackAsked.set(userId, Date.now());
+  try {
+    const doc = await (await links()).findOne({ _id: userId });
+    const token = doc?.accessToken ? await accessToken(doc) : null;
+    if (!token) return;
+    await applyPlayback(userId, (await call<Playback[]>("/sync/playback", { token })) ?? []);
+  } catch {
+    // The full sync says so when Trakt is really gone; this is only the latest positions.
+  }
+}
+
 async function pullFromTrakt(userId: string, token: string): Promise<TraktSync["fromTrakt"] & { watched: Set<string> }> {
   const [films, shows, filmRatings, showRatings, listFilms, listShows] = await Promise.all([
     call<{ movie?: Ids }[]>("/sync/watched/movies", { token }),
@@ -212,7 +266,7 @@ async function pullFromTrakt(userId: string, token: string): Promise<TraktSync["
   const { opinions } = await viewerTitles(userId);
   const tracked = new Map((await listTracked(userId)).map((t) => [`${t.tmdbType}:${t.tmdbId}`, t]));
   const saved = await savedKeys(userId);
-  const made = { films: 0, series: 0, ratings: 0, watchlist: 0 };
+  const made = { films: 0, series: 0, ratings: 0, watchlist: 0, inProgress: 0 };
   /** Everything Trakt already has as watched, so it isn't sent back. */
   const watched = new Set<string>();
 
@@ -264,6 +318,9 @@ async function pullFromTrakt(userId: string, token: string): Promise<TraktSync["
       if (await setSaved(userId, type, id, true)) made.watchlist++;
     }
   }
+  // After the series above, so a place Trakt has already passed isn't offered to carry on from.
+  made.inProgress = await applyPlayback(userId, (await call<Playback[]>("/sync/playback", { token }).catch(() => null)) ?? []);
+  playbackAsked.set(userId, Date.now());
   return { ...made, watched };
 }
 

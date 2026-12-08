@@ -15,7 +15,11 @@ class TrackedTitle {
   final ({int season, int episode})? next;
   final bool caughtUp;
 
-  const TrackedTitle({required this.item, this.service, this.season, this.episode, this.next, this.caughtUp = false});
+  /// Where they stopped partway, when that's known (from Trakt): the episode — nulls for a film —
+  /// and how far through it, in percent.
+  final ({int? season, int? episode, int percent})? paused;
+
+  const TrackedTitle({required this.item, this.service, this.season, this.episode, this.next, this.caughtUp = false, this.paused});
 
   String get key => '${item.tmdbType}:${item.tmdbId}';
 
@@ -23,6 +27,7 @@ class TrackedTitle {
     final item = TitleItem.tryParse(json);
     if (item == null || json is! Map<String, dynamic>) return null;
     final next = json['next'];
+    final paused = json['paused'];
     return TrackedTitle(
       item: item,
       service: json['service'] as String?,
@@ -32,11 +37,24 @@ class TrackedTitle {
           ? (season: (next['season'] as num).toInt(), episode: (next['episode'] as num).toInt())
           : null,
       caughtUp: json['caughtUp'] == true,
+      paused: paused is Map<String, dynamic> && paused['percent'] is num
+          ? (
+              season: (paused['season'] as num?)?.toInt(),
+              episode: (paused['episode'] as num?)?.toInt(),
+              percent: (paused['percent'] as num).round(),
+            )
+          : null,
     );
   }
 
   /// Where it's up to, in a few words (web `trackedLine`).
   String get line {
+    // Stopped partway through something: that's where to carry on.
+    final p = paused;
+    if (p != null) {
+      final through = '${p.percent}% through';
+      return p.season != null && p.episode != null ? '${spotLabel(p.season!, p.episode!)}, $through' : through;
+    }
     if (!item.isSeries) return 'Watching';
     if (caughtUp) return 'Caught up';
     final n = next;
@@ -58,6 +76,14 @@ class TrackingStore extends ChangeNotifier {
 
   /// False against a server from before tracking: its control and row are left out.
   bool get available => _available;
+
+  /// Puts a list in place without asking the server, for tests.
+  @visibleForTesting
+  void debugSet(List<TrackedTitle> items) {
+    _items = items;
+    _loaded = true;
+    notifyListeners();
+  }
 
   TrackedTitle? of(String type, String id) {
     for (final t in _items) {

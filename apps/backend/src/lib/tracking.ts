@@ -27,7 +27,13 @@ type TrackedDoc = {
   episode: number | null;
   updatedAt: Date;
   card: Card | null;
+  /** Partway through something on the service, as last heard (from Trakt, where a scrobbler leaves
+   * it when playback is paused): the episode — nulls for a film — how far through it, and when.
+   * Not shown once the place kept above has passed it. */
+  paused?: Paused | null;
 };
+
+type Paused = { season: number | null; episode: number | null; percent: number; at: Date };
 
 export type Spot = { season: number; episode: number };
 export type TrackedTitle = ExploreItem & {
@@ -38,6 +44,9 @@ export type TrackedTitle = ExploreItem & {
   next: Spot | null;
   /** A series with nothing after the last episode watched (for now, if it's still airing). */
   caughtUp: boolean;
+  /** Where they stopped partway, when that's known: the episode (nulls for a film) and how far
+   * through it, in percent. */
+  paused: { season: number | null; episode: number | null; percent: number; at: string } | null;
   updatedAt: string;
 };
 
@@ -87,6 +96,43 @@ async function after(seriesId: string, last: { season: number | null; episode: n
   if (at && last.episode < at.count) return { next: { season: at.number, episode: last.episode + 1 }, caughtUp: false };
   const later = seasons.find((s) => s.number > last.season!);
   return later ? { next: { season: later.number, episode: 1 }, caughtUp: false } : { next: null, caughtUp: true };
+}
+
+/** Whether the place kept for a series is at or beyond an episode they were partway through. */
+const isPast = (spot: { season: number | null; episode: number | null }, paused: Paused) =>
+  spot.season !== null &&
+  paused.season !== null &&
+  paused.episode !== null &&
+  (spot.season > paused.season || (spot.season === paused.season && (spot.episode ?? 0) >= paused.episode));
+
+/** Something as good as finished isn't somewhere to carry on from. */
+const FINISHED_PERCENT = 95;
+
+/** Notes where a viewer stopped partway through a film or an episode, starting to track the title
+ * if it wasn't (as watched on `service`). False when nothing changed: it's no newer than what's
+ * kept, the place kept here is already past it, or the list is full. */
+export async function setPaused(
+  userId: string,
+  type: TmdbType,
+  id: string,
+  paused: Paused,
+  service: string,
+): Promise<boolean> {
+  if (!(paused.percent >= 1 && paused.percent < FINISHED_PERCENT)) return false;
+  if (type === "tv" && (paused.season === null || paused.episode === null)) return false;
+  const col = await collection();
+  const _id = docId(userId, type, id);
+  const existing = await col.findOne({ _id });
+  if (!existing && (await col.countDocuments({ userId })) >= MAX_TRACKED) return false;
+  if (existing?.paused && existing.paused.at.getTime() >= paused.at.getTime()) return false;
+  if (existing && type === "tv" && isPast(existing, paused)) return false;
+  const card = existing?.card ?? (await titleCard(type, id).catch(() => null));
+  await col.updateOne(
+    { _id },
+    { $set: { paused, card, updatedAt: new Date() }, $setOnInsert: { userId, type, id, service, season: null, episode: null } },
+    { upsert: true },
+  );
+  return true;
 }
 
 /** Starts tracking a title or changes where it's up to. False when the list is full. */
@@ -153,6 +199,10 @@ export async function listTracked(userId: string): Promise<TrackedTitle[]> {
         episode: d.episode,
         next,
         caughtUp,
+        paused:
+          d.paused && !(d.type === "tv" && isPast(d, d.paused))
+            ? { season: d.paused.season, episode: d.paused.episode, percent: Math.round(d.paused.percent), at: d.paused.at.toISOString() }
+            : null,
         updatedAt: d.updatedAt.toISOString(),
       };
     }),

@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app_router.dart';
+import 'widgets/came_back_prompt.dart';
 import 'platform_info.dart';
 // import 'services/music_player.dart'; // Music is switched off (see app_router.dart).
 import 'services/auth_service.dart';
@@ -128,6 +129,8 @@ class _CampfireAppState extends State<CampfireApp> {
       theme: AppTheme.dark,
       debugShowCheckedModeBanner: false,
       routerConfig: _router,
+      // Asks how far they got when they come back from watching on a streaming service.
+      builder: (context, child) => CameBackWatcher(child: child ?? const SizedBox.shrink()),
     );
   }
 }

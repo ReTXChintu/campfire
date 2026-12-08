@@ -5,13 +5,15 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/explore.dart';
+import '../services/came_back.dart';
 import '../services/tracking_store.dart';
 import '../theme/app_theme.dart';
 import 'tv_focusable.dart';
 
 /// Opens a title on a streaming service: in the service's own app when the phone has it, else in
 /// the browser (a computer always gets the browser). Notes that the viewer is watching it there
-/// (Watching elsewhere), keeping any place they had.
+/// (Watching elsewhere), keeping any place they had, and that they've left for it, so they can be
+/// asked how far they got when they're back.
 Future<void> openOnService(BuildContext context, {required String type, required String id, required ExploreOffer offer}) async {
   final tracking = context.read<TrackingStore>();
   final uri = Uri.tryParse(offer.url);
@@ -22,7 +24,10 @@ Future<void> openOnService(BuildContext context, {required String type, required
     opened = await launchUrl(uri, mode: LaunchMode.externalNonBrowserApplication).catchError((_) => false);
   }
   if (!opened) opened = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
-  if (opened) tracking.set(type, id, service: offer.name).catchError((_) {});
+  if (!opened) return;
+  tracking.set(type, id, service: offer.name).catchError((_) {});
+  // Asked about when they come back (widgets/came_back_prompt.dart).
+  CameBack.note(type: type, id: id, service: offer.name).catchError((_) {});
 }
 
 /// "Watch on Netflix": a place this title streams that the viewer says they have (the services in

@@ -14,6 +14,9 @@ export type TrackedTitle = ExploreItem & {
   episode: number | null;
   next: Spot | null;
   caughtUp: boolean;
+  /** Where they stopped partway, when that's known (from Trakt): the episode — nulls for a film —
+   * and how far through it, in percent. Absent from an older backend. */
+  paused?: { season: number | null; episode: number | null; percent: number; at: string } | null;
   updatedAt: string;
 };
 export type TrackChange = { service?: string | null; season?: number | null; episode?: number | null };
@@ -69,7 +72,14 @@ export function useNetflixImport() {
 export const spotLabel = (spot: Spot) => `S${spot.season} E${spot.episode}`;
 
 /** Where a tracked title is up to, in a few words. */
-export function trackedLine(t: Pick<TrackedTitle, "tmdbType" | "season" | "episode" | "next" | "caughtUp">): string {
+export function trackedLine(t: Pick<TrackedTitle, "tmdbType" | "season" | "episode" | "next" | "caughtUp" | "paused">): string {
+  // Stopped partway through something: that's where to carry on.
+  if (t.paused) {
+    const through = `${t.paused.percent}% through`;
+    return t.paused.season !== null && t.paused.episode !== null
+      ? `${spotLabel({ season: t.paused.season, episode: t.paused.episode })}, ${through}`
+      : through;
+  }
   if (t.tmdbType === "movie") return "Watching";
   if (t.caughtUp) return "Caught up";
   if (t.next) return t.season === null ? `Start with ${spotLabel(t.next)}` : `Next: ${spotLabel(t.next)}`;
