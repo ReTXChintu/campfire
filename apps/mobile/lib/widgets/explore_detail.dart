@@ -17,6 +17,7 @@ import '../services/requests_service.dart';
 import '../theme/app_theme.dart';
 import 'tv_focusable.dart';
 import 'ui_kit.dart';
+import 'watch_on_service.dart';
 
 /// Opens one Explore title: a panel from the right on a wide screen, a sheet from the bottom on a
 /// phone. Resolves when it's closed.
@@ -250,7 +251,25 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
                 children: [
                   _header(d),
                   const SizedBox(height: 16),
-                  _playButton(d),
+                  // A service the viewer pays for comes first; playing it here is the second choice.
+                  if (d.yours.isEmpty)
+                    _playButton(d)
+                  else
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final (i, offer) in d.yours.indexed)
+                          WatchOnServiceButton(
+                            type: d.tmdbType,
+                            id: d.tmdbId,
+                            offer: offer,
+                            primary: i == 0,
+                            autofocus: i == 0 && !_choosing,
+                          ),
+                        _playButton(d, second: true),
+                      ],
+                    ),
                   if (_choosing) ...[
                     const SizedBox(height: 12),
                     // A series plays where the viewer stopped (the server works it out).
@@ -350,10 +369,13 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
     );
   }
 
-  Widget _playButton(ExploreDetail d) {
+  /// [second]: a service of the viewer's has the main button, and this one says where it plays.
+  Widget _playButton(ExploreDetail d, {bool second = false}) {
     final series = d.isSeries ? _series : null;
+    final ink = second ? AppColors.foreground : AppColors.background;
+    final label = series?.playLabel ?? 'Play';
     return TvFocusable(
-      autofocus: !_choosing,
+      autofocus: !_choosing && !second,
       borderRadius: BorderRadius.circular(10),
       onTap: _onPlay,
       child: Semantics(
@@ -362,14 +384,18 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
         child: Container(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 22),
-          decoration: BoxDecoration(color: AppColors.foreground, borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(
+            color: second ? AppColors.surface : AppColors.foreground,
+            borderRadius: BorderRadius.circular(10),
+            border: second ? Border.all(color: AppColors.dividerStrong) : null,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.play_arrow_rounded, color: AppColors.background),
+              Icon(Icons.play_arrow_rounded, color: ink),
               const SizedBox(width: 6),
-              Text(series?.playLabel ?? 'Play',
-                  style: const TextStyle(color: AppColors.background, fontSize: 15, fontWeight: FontWeight.w700)),
+              Text(second ? '$label in Campfire' : label,
+                  style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w700)),
             ],
           ),
         ),

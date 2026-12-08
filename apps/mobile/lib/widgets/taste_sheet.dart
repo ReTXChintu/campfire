@@ -104,7 +104,7 @@ class _TasteSheetState extends State<_TasteSheet> {
                   ),
                   _group(
                     'Services you have',
-                    'What they stream comes first, and Explore starts filtered to them.',
+                    'What they stream comes first, Explore starts filtered to them, and a title on one opens there before it plays here.',
                     [for (final s in tasteServices) (key: s.id, label: s.label)],
                     _services,
                   ),

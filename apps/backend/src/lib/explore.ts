@@ -1,5 +1,6 @@
 import { env } from "../config/env";
 import { tmdbFetch } from "./referenceLink";
+import { serviceLinks, type ServiceLinks } from "./serviceLinks";
 import { libraryMatches, requestMatches, type TmdbSearchResult } from "./tmdbSearch";
 
 /**
@@ -39,7 +40,8 @@ export const EXPLORE_SERVICES = [
 ] as const;
 const SERVICE_IDS = new Set<number>(EXPLORE_SERVICES.map((s) => s.id));
 
-/** Where a service's "Open" goes: its own search for the title where it has a stable search URL,
+/** Where a service's "Open" goes: the title's own page there when Wikidata knows its id
+ * (lib/serviceLinks.ts), else the service's search for the title where it has a stable search URL,
  * otherwise TMDb's where-to-watch page, whose links (from JustWatch) go to the title itself. */
 const SERVICE_SEARCH: Record<number, (title: string) => string> = {
   8: (t) => `https://www.netflix.com/search?q=${encodeURIComponent(t)}`,
@@ -83,7 +85,15 @@ export type ExploreDetail = Omit<ExploreItem, "services"> & {
   episodes: number | null;
   cast: { name: string; character: string | null; profileUrl: string | null }[];
   link: string;
-  watch: { link: string | null; stream: ExploreOffer[]; free: ExploreOffer[]; rentBuy: ExploreOffer[] };
+  watch: {
+    link: string | null;
+    stream: ExploreOffer[];
+    free: ExploreOffer[];
+    rentBuy: ExploreOffer[];
+    /** The ones among `stream` and `free` on a service this viewer says they have (their taste's
+     * services): where the clients send them first, before playing it here. */
+    yours: ExploreOffer[];
+  };
   existingRequest: TmdbSearchResult["existingRequest"];
 };
 
@@ -533,14 +543,20 @@ export async function exploreWall(
 
 // ---- One title ------------------------------------------------------------------------------------
 
-function offers(list: TmdbOffer[] | undefined, title: string, watchLink: string | null, fallback: string): ExploreOffer[] {
+function offers(
+  list: TmdbOffer[] | undefined,
+  title: string,
+  watchLink: string | null,
+  fallback: string,
+  exact: ServiceLinks,
+): ExploreOffer[] {
   return [...(list ?? [])]
     .sort((a, b) => (a.display_priority ?? 999) - (b.display_priority ?? 999))
     .map((o) => ({
       id: o.provider_id,
       name: EXPLORE_SERVICES.find((s) => s.id === o.provider_id)?.name ?? o.provider_name,
       logoUrl: image("w92", o.logo_path),
-      url: SERVICE_SEARCH[o.provider_id]?.(title) ?? watchLink ?? fallback,
+      url: exact.get(o.provider_id) ?? SERVICE_SEARCH[o.provider_id]?.(title) ?? watchLink ?? fallback,
     }));
 }
 
@@ -628,7 +644,13 @@ export async function similarTitles(type: TmdbType, tmdbId: string): Promise<Exp
   return items.map((item) => ({ ...item, inLibrary: library.get(`${item.tmdbType}:${item.tmdbId}`) ?? null }));
 }
 
-export async function exploreDetail(type: TmdbType, tmdbId: string, viewerId: string): Promise<ExploreDetail | null> {
+/** `services` are the viewer's own (their taste's, TMDb provider ids): which offers are `yours`. */
+export async function exploreDetail(
+  type: TmdbType,
+  tmdbId: string,
+  viewerId: string,
+  services: number[] = [],
+): Promise<ExploreDetail | null> {
   if (!isTmdbId(tmdbId)) return null;
   const raw = await rawDetail(type, tmdbId);
   if (!raw || !(raw.title || raw.name)) return null;
@@ -648,9 +670,14 @@ export async function exploreDetail(type: TmdbType, tmdbId: string, viewerId: st
       const base = o.provider_name.replace(/\s+with ads$/i, "");
       return base === o.provider_name || !everyName.includes(base);
     });
-  const stream = dedupe(offers(real(region?.flatrate), title, watchLink, fallback), seen);
-  const free = dedupe(offers(real([...(region?.free ?? []), ...(region?.ads ?? [])]), title, watchLink, fallback), seen);
-  const rentBuy = dedupe(offers(real([...(region?.rent ?? []), ...(region?.buy ?? [])]), title, watchLink, fallback), seen);
+  const included = [...(real(region?.flatrate) ?? []), ...(real([...(region?.free ?? []), ...(region?.ads ?? [])]) ?? [])];
+  // The title's own page on the services it's included with; renting or buying keeps the search.
+  const exact = await serviceLinks(type, tmdbId, included.map((o) => o.provider_id));
+  const none: ServiceLinks = new Map();
+  const stream = dedupe(offers(real(region?.flatrate), title, watchLink, fallback, exact), seen);
+  const free = dedupe(offers(real([...(region?.free ?? []), ...(region?.ads ?? [])]), title, watchLink, fallback, exact), seen);
+  const rentBuy = dedupe(offers(real([...(region?.rent ?? []), ...(region?.buy ?? [])]), title, watchLink, fallback, none), seen);
+  const yours = [...stream, ...free].filter((o) => services.includes(o.id));
 
   const [library, requests] = await Promise.all([libraryMatches([{ tmdbType: type, tmdbId }]), requestMatches([tmdbId], viewerId)]);
   const key = `${type}:${tmdbId}`;
@@ -675,7 +702,7 @@ export async function exploreDetail(type: TmdbType, tmdbId: string, viewerId: st
       .slice(0, CAST_SIZE)
       .map((c) => ({ name: c.name, character: c.character?.trim() || null, profileUrl: image("w185", c.profile_path) })),
     link,
-    watch: { link: watchLink, stream, free, rentBuy },
+    watch: { link: watchLink, stream, free, rentBuy, yours },
     inLibrary: library.get(key) ?? null,
     existingRequest: requests.get(key) ?? null,
   };

@@ -36,7 +36,14 @@ export type ExploreDetail = Omit<ExploreItem, "services"> & {
   episodes: number | null;
   cast: { name: string; character: string | null; profileUrl: string | null }[];
   link: string;
-  watch: { link: string | null; stream: ExploreOffer[]; free: ExploreOffer[]; rentBuy: ExploreOffer[] };
+  watch: {
+    link: string | null;
+    stream: ExploreOffer[];
+    free: ExploreOffer[];
+    rentBuy: ExploreOffer[];
+    /** The ones on a service this viewer says they have; absent from an older backend. */
+    yours?: ExploreOffer[];
+  };
   existingRequest: { id: string; wantCount: number; status: RequestStatus; iWantIt: boolean } | null;
 };
 

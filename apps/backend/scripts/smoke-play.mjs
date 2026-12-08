@@ -49,6 +49,23 @@ const tmdb = (path) => {
       id: Number(film[1]), title: FILMS[film[1]], release_date: "1999-03-31", overview: "About it.", vote_average: 8, vote_count: 500,
       backdrop_path: "/b.jpg", poster_path: "/p.jpg", runtime: 136, genres: [{ id: 28, name: "Action" }],
       credits: { cast: [{ name: "Lead", character: "Hero", order: 0, profile_path: "/c.jpg" }] }, images: { logos: [] },
+      // Two of the films stream somewhere in India (lib/serviceLinks.ts's checks at the end).
+      ...(["603", "700"].includes(film[1])
+        ? {
+            "watch/providers": {
+              results: {
+                IN: {
+                  link: `https://www.themoviedb.org/movie/${film[1]}/watch?locale=IN`,
+                  flatrate: [
+                    { provider_id: 8, provider_name: "Netflix", logo_path: "/n.jpg", display_priority: 1 },
+                    { provider_id: 2336, provider_name: "JioHotstar", logo_path: "/h.jpg", display_priority: 2 },
+                  ],
+                  rent: [{ provider_id: 2, provider_name: "Apple TV Store", logo_path: "/a.jpg", display_priority: 3 }],
+                },
+              },
+            },
+          }
+        : {}),
     };
   }
   if (path === "/tv/1396") {
@@ -78,6 +95,9 @@ const cloudflare = (uid, name) => ({
 let bunnyVideos = [];
 let cloudflareVideos = [];
 let bunnyDown = false;
+// Wikidata's stand-in: which titles it was asked about, and whether it's answering.
+const wikidataAsked = [];
+let wikidataDown = false;
 let cloudflareHangs = false;
 let asked = []; // searches
 const mock = createServer((req, res) => {
@@ -95,6 +115,15 @@ const mock = createServer((req, res) => {
     if (search !== null) asked.push(`cloudflare ${search}`);
     if (cloudflareHangs && search !== null) return undefined;
     return json(200, { result: cloudflareVideos.filter((v) => named(v.meta.name)) });
+  }
+  if (url.pathname === "/sparql") {
+    const id = (url.searchParams.get("query") ?? "").match(/wdt:P4947 "(\d+)"/)?.[1] ?? "?";
+    wikidataAsked.push(id);
+    if (wikidataDown) return json(500, {});
+    const row = (property, value) => ({ p: { value: `http://www.wikidata.org/prop/direct/${property}` }, v: { value } });
+    // The Netflix id is real-shaped; the JioHotstar one isn't an id at all and must not become an address.
+    const bindings = id === "603" || id === "700" ? [row("P1874", "20557937"), row("P11049", "../../evil.example/x"), row("P9751", "umc.cmc.show")] : [];
+    return json(200, { results: { bindings } });
   }
   const found = tmdb(url.pathname.replace(/^\/3/, ""));
   return found ? json(200, found) : json(404, {});
@@ -150,6 +179,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     ...process.env, PORT: String(PORT), MONGODB_DB_NAME: DB_NAME, RATE_LIMITS: "off", ARTWORK_DIR: artworkDir, TRICKPLAY: "off",
     TMDB_API_KEY: "mock", TMDB_API_BASE: `http://127.0.0.1:${MOCK_PORT}/3`,
     BUNNY_API_BASE: `http://127.0.0.1:${MOCK_PORT}`, CLOUDFLARE_API_BASE: `http://127.0.0.1:${MOCK_PORT}`,
+    WIKIDATA_SPARQL_URL: `http://127.0.0.1:${MOCK_PORT}/sparql`,
     ...(process.env.SMOKE_FRONTEND ? { FRONTEND_URL: process.env.SMOKE_FRONTEND } : {}),
   },
   stdio: ["ignore", "pipe", "pipe"],
@@ -354,6 +384,39 @@ try {
   await save("tmdb:tv:1396:s2e1", 10);
   row = await carryOn();
   check("an episode in Continue watching names its series", row.some((i) => i.name === "The Show · S2 E1"), row);
+
+  // --- Watch it on a service the viewer has (lib/serviceLinks.ts, lib/explore.ts's `yours`) -------
+  {
+    const offer = (detail, id) => [...detail.watch.stream, ...detail.watch.free, ...detail.watch.rentBuy].find((o) => o.id === id);
+    // Wikidata isn't answering: the service's search stands in, and nothing is kept as "knows nothing".
+    wikidataDown = true;
+    const down = (await api("/api/explore/title/movie/700", { token: viewer })).body.title;
+    check("without Wikidata a service opens at its search", offer(down, 8)?.url === "https://www.netflix.com/search?q=Nowhere%20Film", offer(down, 8));
+    wikidataDown = false;
+    await sleep(300);
+    const up = (await api("/api/explore/title/movie/700", { token: viewer })).body.title;
+    check("and is asked again once it answers", offer(up, 8)?.url === "https://www.netflix.com/title/20557937", { url: offer(up, 8)?.url, wikidataAsked });
+
+    const film = (await api("/api/explore/title/movie/603", { token: viewer })).body.title;
+    check("a service opens at the title's own page", offer(film, 8)?.url === "https://www.netflix.com/title/20557937", offer(film, 8));
+    check("something that isn't an id never becomes an address", offer(film, 2336)?.url === "https://www.themoviedb.org/movie/603/watch?locale=IN", offer(film, 2336));
+    check("a series' id isn't used for a film", !JSON.stringify(film.watch).includes("umc.cmc.show"));
+    check("renting keeps its search", offer(film, 2)?.url === "https://www.themoviedb.org/movie/603/watch?locale=IN", offer(film, 2));
+    check("with no services of their own, none are theirs", Array.isArray(film.watch.yours) && film.watch.yours.length === 0, film.watch.yours);
+    const asks = wikidataAsked.filter((id) => id === "603").length;
+    await api("/api/explore/title/movie/603", { token: viewer });
+    check("a title is looked up once", asks === 1 && wikidataAsked.filter((id) => id === "603").length === 1, wikidataAsked);
+    const before = wikidataAsked.length;
+    await api("/api/explore/title/movie/800", { token: viewer });
+    check("a title on no service isn't looked up", wikidataAsked.length === before, wikidataAsked);
+
+    const saved = await api("/auth/me/taste", { token: viewer, method: "PUT", body: { genres: [], languages: [], services: [8, 237] } });
+    check("(the viewer says which services they have)", saved.status === 200, saved);
+    const mine = (await api("/api/explore/title/movie/603", { token: viewer })).body.title.watch.yours;
+    check("the ones it streams on are theirs to open first", mine.length === 1 && mine[0].id === 8 && mine[0].name === "Netflix" && mine[0].url === "https://www.netflix.com/title/20557937", mine);
+    const other = await signUp("subscriber");
+    check("and only theirs", (await api("/api/explore/title/movie/603", { token: other })).body.title.watch.yours.length === 0);
+  }
 
   if (HOLD) {
     bunnyVideos = [bunny(BUNNY_VIDEO, "tmdb-603"), bunny(BUNNY_VIDEO, "tmdb-1396-s1e2")];

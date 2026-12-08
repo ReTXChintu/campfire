@@ -78,7 +78,7 @@ export default function TastePicker({ value, onChange }: { value: TasteChoice; o
       />
       <Group
         title="Services you have"
-        hint="What they stream comes first, and Explore starts filtered to them."
+        hint="What they stream comes first, Explore starts filtered to them, and a title on one opens there before it plays here."
         options={SERVICES}
         value={value.services}
         onChange={(services) => onChange({ ...value, services })}

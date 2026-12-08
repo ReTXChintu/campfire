@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/auth";
 import { AGE_LIMITED, tmdbAllowed } from "../lib/ageLimit";
 import { isTmdbSearchAvailable } from "../lib/tmdbSearch";
+import { getUserById } from "../lib/users";
 import {
   exploreDetail,
   explorePage,
@@ -60,7 +61,9 @@ router.get("/title/:type/:tmdbId", requireAuth, async (req, res) => {
     res.status(403).json(AGE_LIMITED);
     return;
   }
-  const detail = await exploreDetail(type, tmdbId, req.authUser!.userId);
+  // The viewer's own services say which of the places it streams are theirs to open first.
+  const viewer = await getUserById(req.authUser!.userId);
+  const detail = await exploreDetail(type, tmdbId, req.authUser!.userId, viewer?.taste?.services ?? []);
   if (!detail) {
     res.status(404).json({ error: "TMDb has no such title, or isn't answering right now" });
     return;

@@ -5,6 +5,7 @@ import '../models/play.dart';
 import '../models/title_meta.dart';
 import '../services/explore_service.dart';
 import '../theme/app_theme.dart';
+import 'watch_on_service.dart';
 
 /// In place of the player: the sources to pick from, when none is picked yet or the one that was
 /// doesn't have the title or couldn't play it (web components/SourcePanel.tsx). Nothing is tried by
@@ -12,7 +13,8 @@ import '../theme/app_theme.dart';
 class SourcePanel extends StatefulWidget {
   final String title;
 
-  /// The title on TMDb, for where else it streams once a source hasn't got it.
+  /// The title on TMDb: for the viewer's own services, which come first, and for where else it
+  /// streams once a source hasn't got it.
   final TmdbRef? tmdb;
   final List<ViewerSource> sources;
 
@@ -42,8 +44,7 @@ class _SourcePanelState extends State<SourcePanel> {
   void initState() {
     super.initState();
     final tmdb = widget.tmdb;
-    // Where else it streams only matters once a source hasn't got it.
-    if (widget.failed != null && tmdb != null) {
+    if (tmdb != null) {
       ExploreApi.fetchTitle(tmdb.type, tmdb.id).then((d) {
         if (mounted) setState(() => _where = d);
       }).catchError((_) {});
@@ -56,7 +57,11 @@ class _SourcePanelState extends State<SourcePanel> {
     final others = widget.sources.where((s) => s.id != failed?.id).toList();
     final gutter = AppLayout.gutter(MediaQuery.sizeOf(context).width);
     final where = _where;
-    final offers = where == null ? const <ExploreOffer>[] : [...where.stream, ...where.free, ...where.rentBuy];
+    // Where else it streams only matters once a source hasn't got it.
+    final offers = where == null || failed == null ? const <ExploreOffer>[] : [...where.stream, ...where.free, ...where.rentBuy];
+    // A service the viewer pays for comes before Campfire's own sources.
+    final tmdb = widget.tmdb;
+    final yours = where == null || tmdb == null ? const <ExploreOffer>[] : where.yours;
 
     return ColoredBox(
       color: AppColors.background,
@@ -88,6 +93,20 @@ class _SourcePanelState extends State<SourcePanel> {
                     style: const TextStyle(color: AppColors.textSecondary, fontSize: 15, height: 1.4),
                   ),
                   const SizedBox(height: 20),
+                  if (yours.isNotEmpty && tmdb != null) ...[
+                    const _Label('ON YOUR SUBSCRIPTIONS'),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final (i, offer) in yours.indexed)
+                          WatchOnServiceButton(type: tmdb.type, id: tmdb.id, offer: offer, primary: i == 0),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    if (others.isNotEmpty) ...[const _Label('OR IN CAMPFIRE'), const SizedBox(height: 10)],
+                  ],
                   if (widget.sources.isEmpty)
                     const Text(
                       'No sources are set up to play from yet.',
@@ -158,6 +177,17 @@ class _SourcePanelState extends State<SourcePanel> {
       ),
     );
   }
+}
+
+class _Label extends StatelessWidget {
+  final String text;
+  const _Label(this.text);
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.2),
+      );
 }
 
 class _SourceButton extends StatelessWidget {

@@ -202,6 +202,41 @@ void main() {
     }
   });
 
+  testWidgets('a service the viewer has comes before playing it in Campfire', (tester) async {
+    Future<void> show(String name, Map<String, dynamic> json) => _shot(
+          tester,
+          name,
+          const Size(460, 900),
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider(create: (_) => OpinionStore()),
+              ChangeNotifierProvider(create: (_) => TrackingStore()),
+            ],
+            child: ExploreDetailView(
+              key: ValueKey(name),
+              tmdbType: 'tv',
+              tmdbId: '1399',
+              initial: ExploreDetail.fromJson(json),
+              titleStyle: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: AppColors.foreground),
+            ),
+          ),
+        );
+    final watch = Map<String, dynamic>.from(_detailJson['watch'] as Map);
+    final hotstar = (watch['stream'] as List).first;
+    await show('explore_detail_yours', {..._detailJson, 'watch': {...watch, 'yours': [hotstar]}});
+    expect(tester.takeException(), isNull);
+    expect(find.text('Watch on JioHotstar'), findsOneWidget);
+    expect(find.text('Play in Campfire'), findsOneWidget);
+    // The service's button is the first of the two.
+    expect(tester.getTopLeft(find.text('Watch on JioHotstar')).dx, lessThan(tester.getTopLeft(find.text('Play in Campfire')).dx));
+
+    // Not one of the viewer's (or a server from before this): Play is the only button, as it was.
+    await show('explore_detail_not_yours', Map<String, dynamic>.from(_detailJson));
+    expect(find.textContaining('Watch on'), findsNothing);
+    expect(find.text('Play'), findsOneWidget);
+    expect(find.text('Play in Campfire'), findsNothing);
+  });
+
   testWidgets('the wall draws through its shader', (tester) async {
     var failed = false;
     final items = [

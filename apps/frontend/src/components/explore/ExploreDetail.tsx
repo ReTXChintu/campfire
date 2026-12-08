@@ -6,6 +6,7 @@ import OpinionButtons from "../OpinionButtons";
 import TrackElsewhere from "../TrackElsewhere";
 import EpisodeList from "./EpisodeList";
 import SourceMenu from "./SourceMenu";
+import WatchOnService from "./WatchOnService";
 import WhereToWatch from "./WhereToWatch";
 import { useSeriesEpisodes } from "../../lib/play";
 import { itemKey, useSimilarTitles } from "../../lib/feed";
@@ -193,6 +194,8 @@ function DetailHero({
   const { data: series } = useSeriesEpisodes(d.tmdbType === "tv" ? d.tmdbId : null, null);
   const at = series && `S${series.resume.season} E${series.resume.episode}`;
   const play = at ? `${series.resume.started ? "Resume" : "Play"} ${at}` : "Play";
+  // A service the viewer pays for comes first; playing it here is the second choice.
+  const yours = d.watch.yours ?? [];
   return (
     <div className={`relative w-full overflow-hidden bg-black ${HERO}`}>
       {playing && trailer ? (
@@ -228,10 +231,18 @@ function DetailHero({
               )}
             </h2>
             <div className="mt-5 flex flex-wrap gap-3">
+              {yours.map((offer, i) => (
+                <WatchOnService
+                  key={offer.id}
+                  title={{ type: d.tmdbType, id: d.tmdbId }}
+                  offer={offer}
+                  className={i === 0 ? PRIMARY : SECONDARY}
+                />
+              ))}
               {/* On every title: whether a source has it is only known by trying it. */}
-              <button type="button" onClick={onChoose} aria-expanded={choosing} className={PRIMARY}>
+              <button type="button" onClick={onChoose} aria-expanded={choosing} className={yours.length > 0 ? SECONDARY : PRIMARY}>
                 <PlayGlyph />
-                {play}
+                {yours.length > 0 ? `${play} in Campfire` : play}
               </button>
               {trailer && (
                 <button type="button" onClick={onPlay} className={SECONDARY}>

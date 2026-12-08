@@ -128,6 +128,10 @@ class ExploreDetail {
   final List<ExploreOffer> stream;
   final List<ExploreOffer> free;
   final List<ExploreOffer> rentBuy;
+
+  /// The ones among [stream] and [free] on a service this viewer says they have: where they're sent
+  /// first, before playing it here. Empty from a server before this.
+  final List<ExploreOffer> yours;
   final CatalogRef? inLibrary;
   final TmdbExistingRequest? existingRequest;
 
@@ -150,6 +154,7 @@ class ExploreDetail {
     this.stream = const [],
     this.free = const [],
     this.rentBuy = const [],
+    this.yours = const [],
     this.inLibrary,
     this.existingRequest,
   });
@@ -205,6 +210,7 @@ class ExploreDetail {
       stream: offers('stream'),
       free: offers('free'),
       rentBuy: offers('rentBuy'),
+      yours: offers('yours'),
       inLibrary: lib is Map<String, dynamic> ? CatalogRef.fromJson(lib) : null,
       existingRequest: req is Map<String, dynamic> ? TmdbExistingRequest.fromJson(req) : null,
     );
