@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { deleteViewerProgress, getProgress, upsertProgress, type SubtitleSource } from "../lib/progress";
 import { getCatalogVideo } from "../lib/catalogVideos";
+import { rawDetail } from "../lib/explore";
 import { findByTmdb, parseTitleId, titleId, tmdbRefOf } from "../lib/tmdbRef";
 import { requireAuth } from "../middleware/auth";
 
@@ -16,6 +17,19 @@ router.get("/", requireAuth, async (req, res) => {
   const progress = await getProgress(req.authUser!.userId, fileId);
   res.json({ progress });
 });
+
+/** Less than this share of a film's runtime isn't the film: another site's player falling back to
+ * a clip of it (Zoryva played a 20-minute one of films nearly three hours long). */
+const LEAST_OF_RUNTIME = 0.5;
+
+/** Whether a player's claimed length can be the title's. Only a film played by its TMDb id is
+ * checked, against TMDb's runtime (a cached answer); anything unknown counts as fine. */
+async function plausibleLength(fileId: string, durationSeconds: number): Promise<boolean> {
+  const ref = parseTitleId(fileId);
+  if (ref?.type !== "movie" || !(durationSeconds > 0)) return true;
+  const runtime = (await rawDetail("movie", ref.id).catch(() => null))?.runtime;
+  return !runtime || durationSeconds >= runtime * 60 * LEAST_OF_RUNTIME;
+}
 
 router.post("/", requireAuth, async (req, res) => {
   const {
@@ -68,6 +82,7 @@ router.post("/", requireAuth, async (req, res) => {
     subtitleTitle,
     audioLanguage,
     audioTitle,
+    plausibleLength: await plausibleLength(fileId, durationSeconds),
   });
 
   res.json({ ok: true });

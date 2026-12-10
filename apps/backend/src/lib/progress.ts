@@ -161,6 +161,9 @@ export async function upsertProgress(input: {
   subtitleTitle?: string | null;
   audioLanguage?: string | null;
   audioTitle?: string | null;
+  /** False when the length the player claims can't be the film's (routes/progress.ts checks it
+   * against TMDb's runtime): nothing it says about where they are is kept. */
+  plausibleLength?: boolean;
 }) {
   const col = await collection();
   const before = await col.findOne({ userId: input.userId, fileId: input.fileId });
@@ -168,6 +171,7 @@ export async function upsertProgress(input: {
   // would fill up with "0:00"), or one playing a far shorter video than the one already saved,
   // leaves the place as it was; the track choices it sends are still kept.
   const moves =
+    input.plausibleLength !== false &&
     input.positionSeconds >= MIN_SAVED_SECONDS &&
     !(
       before &&

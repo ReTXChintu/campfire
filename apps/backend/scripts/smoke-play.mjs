@@ -47,7 +47,9 @@ const tmdb = (path) => {
   if (film && FILMS[film[1]]) {
     return {
       id: Number(film[1]), title: FILMS[film[1]], release_date: "1999-03-31", overview: "About it.", vote_average: 8, vote_count: 500,
-      backdrop_path: "/b.jpg", poster_path: "/p.jpg", runtime: 136, genres: [{ id: 28, name: "Action" }],
+      // The progress checks save films as 100 seconds long; only 701 and 703 are long enough for
+      // a 20-minute clip of them to be caught (routes/progress.ts compares with the runtime).
+      backdrop_path: "/b.jpg", poster_path: "/p.jpg", runtime: ["701", "703"].includes(film[1]) ? 136 : 1, genres: [{ id: 28, name: "Action" }],
       credits: { cast: [{ name: "Lead", character: "Hero", order: 0, profile_path: "/c.jpg" }] }, images: { logos: [] },
       // Two of the films stream somewhere in India (lib/serviceLinks.ts's checks at the end).
       ...(["603", "700"].includes(film[1])
@@ -417,12 +419,18 @@ try {
     await full("tmdb:movie:703", 900, 9970);
     check("and back, when the viewer goes back", (await place("tmdb:movie:703"))?.positionSeconds === 900);
 
+    // A film TMDb says runs 136 minutes, played as a 20-minute clip from the start: nothing is kept.
+    await full("tmdb:movie:701", 600, 1203);
+    check("a film far shorter than its runtime keeps no place", (await rows("tmdb:movie:701")).length === 0, await rows("tmdb:movie:701"));
+    await full("tmdb:movie:701", 600, 8160);
+    check("the film itself does", (await place("tmdb:movie:701"))?.positionSeconds === 600);
+    await api(`/api/progress/${encodeURIComponent("tmdb:movie:701")}`, { token: viewer, method: "DELETE" });
     check("(it's on Continue watching)", (await carryOn()).some((i) => i.id === "tmdb:movie:703" || i.name === "Slow Film"), await carryOn());
     const removed = await api(`/api/progress/${encodeURIComponent("tmdb:movie:703")}`, { token: viewer, method: "DELETE" });
     check("removing takes it off Continue watching", removed.status === 200 && removed.body.removed === 1 && !(await carryOn()).some((i) => i.name === "Slow Film"), removed.body);
     // The library's own copy of a title and the title played from a source are one thing to the viewer.
     await full("lib", 200, 1000);
-    await full("tmdb:movie:800", 300, 1000);
+    await full("tmdb:movie:800", 30, 100);
     const both = await api(`/api/progress/lib`, { token: viewer, method: "DELETE" });
     check("removing a library film takes its title's place too", both.body.removed === 2 && (await rows("tmdb:movie:800")).length === 0, both.body);
     check("only the viewer's own", (await api("/api/progress/lib", { method: "DELETE" })).status === 401);
