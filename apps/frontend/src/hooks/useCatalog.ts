@@ -1,9 +1,32 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost } from "../lib/api";
+import { apiDelete, apiGet, apiPost } from "../lib/api";
 import type { LibraryResponse, FolderResponse, LanguageOption, VideoResponse } from "../lib/types";
 
 export function useLibrary() {
   return useQuery({ queryKey: ["library"], queryFn: () => apiGet<LibraryResponse>("/api/library?titles=1") });
+}
+
+/** Takes a video off Continue watching (its saved place goes). Gone from the row at once. */
+export function useRemoveFromContinueWatching() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (fileId: string) => apiDelete(`/api/progress/${encodeURIComponent(fileId)}`),
+    onMutate: async (fileId) => {
+      await queryClient.cancelQueries({ queryKey: ["library"] });
+      const before = queryClient.getQueryData<LibraryResponse>(["library"]);
+      if (before) {
+        queryClient.setQueryData<LibraryResponse>(["library"], {
+          ...before,
+          continueWatching: before.continueWatching.filter((e) => e.progress.fileId !== fileId),
+        });
+      }
+      return { before };
+    },
+    onError: (_error, _fileId, context) => {
+      if (context?.before) queryClient.setQueryData(["library"], context.before);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["library"] }),
+  });
 }
 
 export function useFolder(folderId: string, season: string | null) {

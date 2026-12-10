@@ -154,6 +154,13 @@ const folder = (id, parentFolderId, art) => ({
 await db.collection("catalogFolders").insertMany([
   folder("animeshow", ROOT, artwork("tv", "1429", "Anime Show")), folder("animeseason", "animeshow", null), folder("unknown", ROOT, null),
 ]);
+// Two copies of one viewer's place in one video, as saves arriving together used to leave: the
+// backend keeps the newer when it puts its one-row-per-video index on. (Finished, so they stay off
+// Continue watching, which other checks count.)
+await db.collection("watchProgress").insertMany([
+  { userId: "viewer@smoke.test", fileId: "tmdb:movie:702", parentFolderId: "tmdb", positionSeconds: 30, durationSeconds: 100, completed: true, updatedAt: new Date(Date.now() - 60_000) },
+  { userId: "viewer@smoke.test", fileId: "tmdb:movie:702", parentFolderId: "tmdb", positionSeconds: 55, durationSeconds: 100, completed: true, updatedAt: new Date() },
+]);
 await db.collection("catalogVideos").insertMany([
   video("ova", "animeseason", "An episode TMDb doesn't know"), video("odd", "unknown", "A clip in a folder TMDb doesn't know"),
   video("lib", ROOT, "Library Film", { artwork: artwork("movie", "800", "Library Film") }),
@@ -384,6 +391,42 @@ try {
   await save("tmdb:tv:1396:s2e1", 10);
   row = await carryOn();
   check("an episode in Continue watching names its series", row.some((i) => i.name === "The Show · S2 E1"), row);
+
+  // --- Continue watching: what's saved, and taking things off it (lib/progress.ts) ----------------
+  {
+    const rows = (fileId) => db.collection("watchProgress").find({ userId: "viewer@smoke.test", fileId }).toArray();
+    const place = async (fileId) => (await api(`/api/progress?fileId=${encodeURIComponent(fileId)}`, { token: viewer })).body.progress;
+    const copies = await rows("tmdb:movie:702");
+    check("two copies of one place become the newer one", copies.length === 1 && copies[0].positionSeconds === 55, copies);
+    const indexes = await db.collection("watchProgress").indexes();
+    check("and one place per viewer and video from now on", indexes.some((i) => i.unique && i.key.userId === 1 && i.key.fileId === 1), indexes);
+
+    const full = (fileId, positionSeconds, durationSeconds) =>
+      api("/api/progress", { token: viewer, method: "POST", body: { fileId, parentFolderId: "tmdb", positionSeconds, durationSeconds } });
+    await full("tmdb:movie:703", 3, 9970);
+    check("a player only just starting saves no place", (await rows("tmdb:movie:703")).length === 0);
+    await full("tmdb:movie:703", 1500, 9970);
+    await full("tmdb:movie:703", 0.02, 9970);
+    check("nor does it move one back to the start", (await place("tmdb:movie:703"))?.positionSeconds === 1500, await place("tmdb:movie:703"));
+    // The player fell back to a 20-minute clip of the film and played it.
+    await full("tmdb:movie:703", 600, 1203);
+    let kept = await place("tmdb:movie:703");
+    check("a far shorter video doesn't replace the place in the whole film", kept?.positionSeconds === 1500 && kept.durationSeconds === 9970, kept);
+    await full("tmdb:movie:703", 2400, 9970);
+    check("the film itself still moves it on", (await place("tmdb:movie:703"))?.positionSeconds === 2400);
+    await full("tmdb:movie:703", 900, 9970);
+    check("and back, when the viewer goes back", (await place("tmdb:movie:703"))?.positionSeconds === 900);
+
+    check("(it's on Continue watching)", (await carryOn()).some((i) => i.id === "tmdb:movie:703" || i.name === "Slow Film"), await carryOn());
+    const removed = await api(`/api/progress/${encodeURIComponent("tmdb:movie:703")}`, { token: viewer, method: "DELETE" });
+    check("removing takes it off Continue watching", removed.status === 200 && removed.body.removed === 1 && !(await carryOn()).some((i) => i.name === "Slow Film"), removed.body);
+    // The library's own copy of a title and the title played from a source are one thing to the viewer.
+    await full("lib", 200, 1000);
+    await full("tmdb:movie:800", 300, 1000);
+    const both = await api(`/api/progress/lib`, { token: viewer, method: "DELETE" });
+    check("removing a library film takes its title's place too", both.body.removed === 2 && (await rows("tmdb:movie:800")).length === 0, both.body);
+    check("only the viewer's own", (await api("/api/progress/lib", { method: "DELETE" })).status === 401);
+  }
 
   // --- Watch it on a service the viewer has (lib/serviceLinks.ts, lib/explore.ts's `yours`) -------
   {

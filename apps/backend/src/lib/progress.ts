@@ -38,13 +38,34 @@ export type WatchProgress = {
 
 const COMPLETED_THRESHOLD = 0.95;
 
+/** Below this a save says nothing about where to carry on from: it's the player starting up. */
+const MIN_SAVED_SECONDS = 10;
+/** A player claiming a much shorter video than the one already saved is playing something else
+ * (another site's player falling back to a 20-minute clip, say): it doesn't replace the place. */
+const SHORTER_BY = 1.5;
+
+let indexing: Promise<void> | null = null;
+
 async function collection() {
   const db = await getDb();
+  // Started once, on the first use; a failure is logged, and reads and writes carry on.
+  indexing ??= ensureIndexes().catch((error) => console.error("Watch progress indexes:", error));
   return db.collection<WatchProgress>("watchProgress");
 }
 
+/** One row per viewer and video. Nothing used to create these indexes, so saves that arrived at
+ * once could each add a row; the newest of any such copies is kept before the index goes on. */
 export async function ensureIndexes() {
-  const col = await collection();
+  const col = (await getDb()).collection<WatchProgress>("watchProgress");
+  const copies = await col
+    .aggregate<{ ids: unknown[] }>([
+      { $sort: { updatedAt: -1 } },
+      { $group: { _id: { userId: "$userId", fileId: "$fileId" }, ids: { $push: "$_id" }, n: { $sum: 1 } } },
+      { $match: { n: { $gt: 1 } } },
+    ])
+    .toArray();
+  const stale = copies.flatMap((c) => c.ids.slice(1));
+  if (stale.length) await col.deleteMany({ _id: { $in: stale as never[] } });
   await col.createIndex({ userId: 1, fileId: 1 }, { unique: true });
   await col.createIndex({ userId: 1, parentFolderId: 1 });
 }
@@ -142,17 +163,30 @@ export async function upsertProgress(input: {
   audioTitle?: string | null;
 }) {
   const col = await collection();
+  const before = await col.findOne({ userId: input.userId, fileId: input.fileId });
+  // Whether this save may move where they are. A player only just starting (Continue watching
+  // would fill up with "0:00"), or one playing a far shorter video than the one already saved,
+  // leaves the place as it was; the track choices it sends are still kept.
+  const moves =
+    input.positionSeconds >= MIN_SAVED_SECONDS &&
+    !(
+      before &&
+      before.durationSeconds > input.durationSeconds * SHORTER_BY &&
+      input.positionSeconds < before.positionSeconds
+    );
   const completed =
     input.durationSeconds > 0 &&
     input.positionSeconds >= input.durationSeconds * COMPLETED_THRESHOLD;
 
-  const set: Record<string, unknown> = {
-    parentFolderId: input.parentFolderId,
-    positionSeconds: input.positionSeconds,
-    durationSeconds: input.durationSeconds,
-    completed,
-    updatedAt: new Date(),
-  };
+  const set: Record<string, unknown> = moves
+    ? {
+        parentFolderId: input.parentFolderId,
+        positionSeconds: input.positionSeconds,
+        durationSeconds: input.durationSeconds,
+        completed,
+        updatedAt: new Date(),
+      }
+    : {};
   // Only touch track-preference fields when the caller actually sent them — an older client, or a
   // save that genuinely has nothing new to say about tracks, shouldn't silently erase a
   // previously-saved preference by omission.
@@ -163,9 +197,14 @@ export async function upsertProgress(input: {
   if (input.audioLanguage !== undefined) set.audioLanguage = input.audioLanguage;
   if (input.audioTitle !== undefined) set.audioTitle = input.audioTitle;
 
-  await col.updateOne(
-    { userId: input.userId, fileId: input.fileId },
-    { $set: set },
-    { upsert: true },
-  );
+  if (Object.keys(set).length === 0) return;
+  // Without a place to keep, track choices only go on a row that's already there.
+  await col.updateOne({ userId: input.userId, fileId: input.fileId }, { $set: set }, { upsert: moves });
+}
+
+/** Takes videos off a viewer's Continue watching: their saved places go. */
+export async function deleteViewerProgress(userId: string, fileIds: string[]): Promise<number> {
+  const col = await collection();
+  const { deletedCount } = await col.deleteMany({ userId, fileId: { $in: fileIds } });
+  return deletedCount;
 }

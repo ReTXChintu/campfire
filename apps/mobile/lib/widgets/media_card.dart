@@ -268,6 +268,34 @@ class MediaGrid extends StatelessWidget {
   }
 }
 
+/// The small round × on a Continue watching card.
+class _RemoveButton extends StatelessWidget {
+  final String name;
+  final VoidCallback onPressed;
+  const _RemoveButton({required this.name, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Remove $name from Continue watching',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.7),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: const Tooltip(
+            message: 'Remove from Continue watching',
+            child: SizedBox(width: 34, height: 34, child: Icon(Icons.close, size: 18, color: Colors.white)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A horizontally scrolling rail of [MediaCard]s with a section header and an optional "See all".
 class MediaRail extends StatelessWidget {
   final String title;
@@ -276,6 +304,9 @@ class MediaRail extends StatelessWidget {
   final VoidCallback? onSeeAll;
   final bool autofocusFirstItem;
 
+  /// Puts a remove button on each card (Continue watching): called with the item pressed.
+  final ValueChanged<CatalogListItem>? onRemove;
+
   const MediaRail({
     super.key,
     required this.title,
@@ -283,6 +314,7 @@ class MediaRail extends StatelessWidget {
     this.progressByFileId = const {},
     this.onSeeAll,
     this.autofocusFirstItem = false,
+    this.onRemove,
   });
 
   @override
@@ -309,11 +341,26 @@ class MediaRail extends StatelessWidget {
             separatorBuilder: (context, index) => const SizedBox(width: 12),
             itemBuilder: (context, index) => SizedBox(
               width: cardWidth,
-              child: MediaCard(
-                item: items[index],
-                progress: progressByFileId[items[index].id],
-                autofocus: autofocusFirstItem && index == 0,
-              ),
+              child: onRemove == null
+                  ? MediaCard(
+                      item: items[index],
+                      progress: progressByFileId[items[index].id],
+                      autofocus: autofocusFirstItem && index == 0,
+                    )
+                  : Stack(
+                      children: [
+                        MediaCard(
+                          item: items[index],
+                          progress: progressByFileId[items[index].id],
+                          autofocus: autofocusFirstItem && index == 0,
+                        ),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: _RemoveButton(name: items[index].name, onPressed: () => onRemove!(items[index])),
+                        ),
+                      ],
+                    ),
             ),
           ),
         ),

@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useLibrary } from "../hooks/useCatalog";
+import { useLibrary, useRemoveFromContinueWatching } from "../hooks/useCatalog";
 import { useNearEnd } from "../hooks/useNearEnd";
 import { useTitlePanel } from "../hooks/useTitlePanel";
 import FeedHero from "../components/feed/FeedHero";
@@ -221,12 +221,27 @@ function LibraryCard({ item, progress }: { item: CatalogListItem; progress: Map<
 }
 
 function ContinueWatching({ data }: { data: LibraryResponse }) {
+  const remove = useRemoveFromContinueWatching();
   if (data.continueWatching.length === 0) return null;
   return (
     <Rail title="Continue watching" eyebrow="Pick up where you left off">
       {data.continueWatching.map(({ item, progress }) => (
         <RailItem key={item.id} wide>
-          <VideoCard item={item as CatalogVideoListItem} progress={progress} ratio="still" />
+          <div className="group/cw relative">
+            <VideoCard item={item as CatalogVideoListItem} progress={progress} ratio="still" />
+            <button
+              type="button"
+              onClick={() => remove.mutate(progress.fileId)}
+              disabled={remove.isPending && remove.variables === progress.fileId}
+              aria-label={`Remove ${item.name} from Continue watching`}
+              title="Remove from Continue watching"
+              className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-black/70 text-white opacity-100 backdrop-blur transition hover:bg-black/90 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/cw:opacity-100"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
         </RailItem>
       ))}
     </Rail>

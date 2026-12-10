@@ -112,6 +112,7 @@ export default function WatchPage() {
   const { user } = useAuth();
   const { fileId } = useParams<{ fileId: string }>();
   const zoryvaProgressRef = useRef<{ fileId: string; positionSeconds: number; durationSeconds: number } | null>(null);
+  const frameSavedAt = useRef(0);
   // Read from the long-lived room callbacks, which would otherwise see the fileId they mounted with.
   const fileIdRef = useRef(fileId);
   fileIdRef.current = fileId;
@@ -827,6 +828,11 @@ export default function WatchPage() {
                       positionSeconds: progress.currentTime,
                       durationSeconds: progress.duration,
                     };
+                    // A player says where it is several times a second: as it plays, the place is saved
+                    // every ten seconds; a pause, a skip or the end at once.
+                    const now = Date.now();
+                    if (progress.event === "timeupdate" && now - frameSavedAt.current < 10_000) return;
+                    frameSavedAt.current = now;
                     apiPost("/api/progress", payload).catch(() => {});
                   }}
                 />

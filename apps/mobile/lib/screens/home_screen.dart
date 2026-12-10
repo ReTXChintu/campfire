@@ -75,6 +75,16 @@ class _Feed {
 /// For you, and what the library can play among it (web apps/frontend/src/routes/HomePage.tsx).
 /// Without TMDb on the server, or when the feed can't be had at all, it's the library alone, as it
 /// always was.
+/// The × on a Continue watching card: takes it off the row, saying so if the server wouldn't.
+void _removeFromContinue(BuildContext context, LibraryStore store, CatalogListItem item) {
+  final entry = store.continueWatching.where((e) => e.item.id == item.id).firstOrNull;
+  if (entry == null) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  store.removeFromContinueWatching(entry.progress.fileId).catchError((_) {
+    messenger?.showSnackBar(const SnackBar(content: Text("Couldn't remove it. Try again.")));
+  });
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -236,8 +246,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final added = _kind == 'all' && data != null
         ? data.spotlight.where((s) => s.isRequest).take(2).toList()
         : const <SpotlightSlide>[];
-    final continueItems = data?.continueWatching.map((e) => e.item).toList() ?? const <CatalogListItem>[];
-    final continueProgress = {for (final e in data?.continueWatching ?? const <ContinueWatchingEntry>[]) e.progress.fileId: e.progress};
+    final continueItems = store.continueWatching.map((e) => e.item).toList();
+    final continueProgress = {for (final e in store.continueWatching) e.progress.fileId: e.progress};
     // Watching elsewhere (services/tracking_store.dart): where each is up to shows under its card.
     final elsewhere = [
       for (final t in context.select<TrackingStore, List<TrackedTitle>>((s) => s.items))
@@ -294,7 +304,12 @@ class _HomeScreenState extends State<HomeScreen> {
           Shimmer(height: FeedHero.heightFor(MediaQuery.sizeOf(context)), radius: 0),
         _Chips(kind: _kind, onKind: _setKind, gutter: gutter),
         if (continueItems.isNotEmpty)
-          MediaRail(title: 'Continue Watching', items: continueItems, progressByFileId: continueProgress),
+          MediaRail(
+            title: 'Continue Watching',
+            items: continueItems,
+            progressByFileId: continueProgress,
+            onRemove: (item) => _removeFromContinue(context, store, item),
+          ),
         if (elsewhere.isNotEmpty)
           TitleRail(title: 'Watching elsewhere', eyebrow: 'Your place on other services', items: elsewhere, showReasons: true),
         if (myList.isNotEmpty) TitleRail(title: 'My list', eyebrow: 'Saved to watch later', items: myList),
@@ -483,8 +498,8 @@ class _LibraryHome extends StatelessWidget {
       );
     }
 
-    final continueItems = data.continueWatching.map((e) => e.item).toList();
-    final progress = {for (final e in data.continueWatching) e.progress.fileId: e.progress};
+    final continueItems = store.continueWatching.map((e) => e.item).toList();
+    final progress = {for (final e in store.continueWatching) e.progress.fileId: e.progress};
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 28),
@@ -500,6 +515,7 @@ class _LibraryHome extends StatelessWidget {
             items: continueItems,
             progressByFileId: progress,
             autofocusFirstItem: true,
+            onRemove: (item) => _removeFromContinue(context, store, item),
           ),
         // Only the library's picks: without the feed there's nowhere to open the others.
         ForYouRails(items: store.allItems, progressByFileId: store.progressByFileId, withExplore: false),

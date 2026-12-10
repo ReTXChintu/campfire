@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../models/catalog.dart';
+import 'api_client.dart';
 import 'catalog_service.dart';
 import 'watch_events.dart';
 
@@ -53,6 +54,30 @@ class LibraryStore extends ChangeNotifier {
   Future<void> ensureLoaded() async {
     if (_loading || _data != null) return;
     await refresh();
+  }
+
+  /// Videos taken off Continue watching that the server's answer may still list, until it's asked again.
+  final Set<String> _removedFromContinue = {};
+
+  /// Continue watching as the viewer should see it: without what they've just removed.
+  List<ContinueWatchingEntry> get continueWatching => [
+        for (final e in _data?.continueWatching ?? const <ContinueWatchingEntry>[])
+          if (!_removedFromContinue.contains(e.progress.fileId)) e,
+      ];
+
+  /// Takes a video off Continue watching: its saved place goes (backend DELETE /api/progress). Gone
+  /// from the row at once; it comes back if the server says no.
+  Future<void> removeFromContinueWatching(String fileId) async {
+    _removedFromContinue.add(fileId);
+    notifyListeners();
+    try {
+      await ApiClient.delete('/api/progress/${Uri.encodeComponent(fileId)}');
+      await refreshQuietly();
+    } catch (_) {
+      _removedFromContinue.remove(fileId);
+      notifyListeners();
+      rethrow;
+    }
   }
 
   /// Re-fetches without the loading flicker — what runs when the player closes, so the progress

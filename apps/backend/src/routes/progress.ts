@@ -1,5 +1,7 @@
 import { Router } from "express";
-import { getProgress, upsertProgress, type SubtitleSource } from "../lib/progress";
+import { deleteViewerProgress, getProgress, upsertProgress, type SubtitleSource } from "../lib/progress";
+import { getCatalogVideo } from "../lib/catalogVideos";
+import { findByTmdb, parseTitleId, titleId, tmdbRefOf } from "../lib/tmdbRef";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -69,6 +71,32 @@ router.post("/", requireAuth, async (req, res) => {
   });
 
   res.json({ ok: true });
+});
+
+/** "Remove from Continue watching": forgets where the viewer got to in a video. A title played
+ * from a source and the library's own file of it are the same thing to the viewer, so both go. */
+router.delete("/:fileId", requireAuth, async (req, res, next) => {
+  try {
+    const fileId = req.params.fileId;
+    if (!fileId || fileId.length > 200) {
+      res.status(400).json({ error: "Bad id" });
+      return;
+    }
+    const ids = new Set([fileId]);
+    const ref = parseTitleId(fileId);
+    if (ref) {
+      const own = await findByTmdb(ref);
+      if (own?.kind === "video") ids.add(own.id);
+    } else {
+      const video = await getCatalogVideo(fileId);
+      const itsRef = video ? tmdbRefOf(video) : null;
+      if (itsRef) ids.add(titleId(itsRef));
+    }
+    const removed = await deleteViewerProgress(req.authUser!.userId, [...ids]);
+    res.json({ removed });
+  } catch (error) {
+    next(error);
+  }
 });
 
 export default router;
