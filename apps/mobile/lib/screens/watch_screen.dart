@@ -8,6 +8,7 @@ import '../services/catalog_service.dart';
 import '../services/title_service.dart';
 import '../services/watch_events.dart';
 import '../services/watch_party_sync_controller.dart';
+import '../widgets/download_button.dart';
 import '../widgets/media_kit_video_player.dart';
 import '../widgets/source_panel.dart';
 import '../widgets/watch_party_overlay.dart';
@@ -310,6 +311,16 @@ class _WatchScreenState extends State<WatchScreen> {
         // With nowhere else to go, its own message says what's wrong.
         onFailed: !inParty && choices.length > 1 ? (position) => _playerFailed(driveId, position) : null,
         onSwitchSource: inParty ? null : _select,
+        // The library's own file can be downloaded to watch offline.
+        downloadButton: video.isTitle
+            ? null
+            : ({required bool tile}) => DownloadButton(
+                  fileId: video.fileId,
+                  title: video.seriesTitle ?? video.title,
+                  subtitle: video.seriesTitle == null ? null : video.title,
+                  style: tile ? DownloadButtonStyle.tile : DownloadButtonStyle.icon,
+                  color: tile ? null : Colors.white,
+                ),
       ),
     );
   }

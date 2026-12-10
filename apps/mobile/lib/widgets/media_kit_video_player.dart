@@ -91,6 +91,17 @@ class MediaKitVideoPlayer extends StatefulWidget {
   final void Function(double? positionSeconds)? onFailed;
   final void Function(String sourceId, double positionSeconds)? onSwitchSource;
 
+  /// Told where the viewer is whenever the place is saved: a downloaded video keeps its own on the
+  /// device (screens/downloads_screen.dart), since offline the server can't be told.
+  final void Function(double positionSeconds, double durationSeconds)? onProgress;
+
+  /// Leaves the player; null goes back through the app's router. A downloaded video played with
+  /// no network is outside the router (the "Can't reach Campfire" screen's downloads).
+  final VoidCallback? onExit;
+
+  /// A download button for the file playing, on the player's own bar (a library video only).
+  final Widget Function({required bool tile})? downloadButton;
+
   const MediaKitVideoPlayer({
     super.key,
     required this.video,
@@ -103,6 +114,9 @@ class MediaKitVideoPlayer extends StatefulWidget {
     this.startAt,
     this.onFailed,
     this.onSwitchSource,
+    this.onProgress,
+    this.onExit,
+    this.downloadButton,
   });
 
   @override
@@ -858,6 +872,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
     final now = DateTime.now();
     if (!force && now.difference(_lastSave) < const Duration(seconds: 2)) return;
     _lastSave = now;
+    widget.onProgress?.call(_positionSeconds, _effectiveDuration.inMilliseconds / 1000);
     CatalogService.saveProgress(
       fileId: video.fileId,
       parentFolderId: video.parentFolderId,
@@ -1034,6 +1049,10 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
 
   /// Leaves the player outright — unlike [_back], which first leaves a forced full screen.
   void _leavePlayer() {
+    if (widget.onExit != null) {
+      widget.onExit!();
+      return;
+    }
     if (context.canPop()) {
       context.pop();
     } else {
@@ -1500,6 +1519,10 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
       _toggleFullscreen();
       return;
     }
+    if (widget.onExit != null) {
+      widget.onExit!();
+      return;
+    }
     if (context.canPop()) {
       context.pop();
     } else {
@@ -1651,6 +1674,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
                           label: _sourceName,
                           onTap: () => _openMenu(_Menu.sources, landscape: false),
                         ),
+                      if (widget.downloadButton != null && _hasFile) Expanded(child: widget.downloadButton!(tile: true)),
                       _ActionTile(icon: Icons.fullscreen, label: 'Full screen', onTap: _toggleFullscreen),
                     ],
                   ),
@@ -1937,6 +1961,8 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
       showPip: _isPhone && landscape,
       showFullscreen: Platform.isWindows || _isPhone,
       fullscreenActive: Platform.isWindows ? _isFullscreen : landscape,
+      // On a phone held upright the button is in the row of actions under the video instead.
+      topAction: widget.downloadButton != null && _hasFile && (landscape || Platform.isWindows) ? widget.downloadButton!(tile: false) : null,
       party: sync == null || isAndroidTv
           ? null
           : PlayerPartyChip(

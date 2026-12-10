@@ -6,6 +6,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'app_router.dart';
+import 'screens/downloads_screen.dart';
+import 'services/downloads/download_store.dart';
 import 'widgets/came_back_prompt.dart';
 import 'platform_info.dart';
 // import 'services/music_player.dart'; // Music is switched off (see app_router.dart).
@@ -59,6 +61,8 @@ void main() async {
         ChangeNotifierProvider(create: (_) => NotificationStore()),
         // What the viewer is watching on other services, kept by hand.
         ChangeNotifierProvider(create: (_) => TrackingStore()),
+        // Videos downloaded to watch offline; their licences are renewed on start.
+        ChangeNotifierProvider(create: (_) => DownloadStore()..init()),
         // One music player for the whole app, so a song carries on from screen to screen.
         // Music is switched off: put this back with the Music tab.
         // ChangeNotifierProvider(create: (_) => MusicPlayer()),
@@ -112,6 +116,18 @@ class _CampfireAppState extends State<CampfireApp> {
                   ),
                   const SizedBox(height: 18),
                   FilledButton(onPressed: auth.retry, child: const Text('Try again')),
+                  // What's downloaded plays with no network at all.
+                  if (DownloadStore.supported)
+                    Builder(
+                      builder: (inner) => Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: OutlinedButton.icon(
+                          onPressed: () => openDownloads(inner),
+                          icon: const Icon(Icons.download_done),
+                          label: const Text('Watch your downloads'),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

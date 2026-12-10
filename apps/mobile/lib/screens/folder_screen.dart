@@ -5,6 +5,7 @@ import '../services/catalog_service.dart';
 import '../services/watch_events.dart';
 import '../theme/app_theme.dart';
 import '../utils/media_meta.dart';
+import '../widgets/download_button.dart';
 import '../widgets/authed_network_image.dart';
 import '../widgets/title_meta_views.dart';
 import '../models/title_meta.dart';
@@ -637,6 +638,7 @@ class _EpisodeRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (video != null) DownloadButton(fileId: video.id, title: meta.title, subtitle: episodeLabel),
             const Icon(Icons.play_circle_outline, size: 22, color: AppColors.textSecondary),
           ],
         ),

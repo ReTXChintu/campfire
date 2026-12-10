@@ -58,6 +58,9 @@ class PlayerChrome extends StatelessWidget {
   final bool fullscreenActive;
   final PlayerPartyChip? party;
 
+  /// Beside the party button on the top row: downloading the video (a library one only).
+  final Widget? topAction;
+
   /// Desktop only: the player's own volume, 0–200 (above 100 is a boost, as in VLC). Null hides
   /// the control — a phone has its hardware buttons and system volume.
   final double? volume;
@@ -110,6 +113,7 @@ class PlayerChrome extends StatelessWidget {
     required this.showFullscreen,
     required this.fullscreenActive,
     required this.party,
+    this.topAction,
     this.volume,
     this.muted = false,
     this.onVolume,
@@ -180,6 +184,7 @@ class PlayerChrome extends StatelessWidget {
                         ],
                       ),
                     ),
+                    ?topAction,
                     if (party != null) _PartyButton(chip: party!),
                   ],
                 ),

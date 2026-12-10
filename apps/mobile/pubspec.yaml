@@ -40,6 +40,10 @@ dependencies:
   provider: ^6.1.2
   google_fonts: ^6.2.1
   shared_preferences: ^2.3.3
+  # Downloads for watching offline (lib/services/downloads/): where they are kept, and the AES that
+  # keeps them encrypted on the device. Both were already in the app through other packages.
+  path_provider: ^2.1.6
+  pointycastle: ^4.0.0
 
   # MKV playback (Windows desktop + Android): libmpv-backed, unlike video_player this decodes the
   # real container directly (true seeking, native embedded audio/subtitle track selection) instead

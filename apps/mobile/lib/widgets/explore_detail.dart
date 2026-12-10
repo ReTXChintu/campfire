@@ -17,6 +17,7 @@ import '../services/requests_service.dart';
 import '../theme/app_theme.dart';
 import 'tv_focusable.dart';
 import 'ui_kit.dart';
+import 'download_button.dart';
 import 'watch_on_service.dart';
 
 /// Opens one Explore title: a panel from the right on a wide screen, a sheet from the bottom on a
@@ -508,6 +509,11 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
               router.push(route);
             },
           ),
+          // A film the library has can be downloaded to watch offline.
+          if (d.inLibrary!.kind == 'video') ...[
+            const SizedBox(height: 10),
+            DownloadButton(fileId: d.inLibrary!.id, title: d.title, style: DownloadButtonStyle.button),
+          ],
         ],
       ),
     );

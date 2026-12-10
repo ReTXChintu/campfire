@@ -9,6 +9,8 @@ import '../config.dart';
 import '../models/browse.dart';
 import '../models/tracks.dart';
 import '../platform_info.dart';
+import 'downloads_screen.dart';
+import '../services/downloads/download_store.dart';
 import '../services/api_client.dart';
 import '../services/app_update_service.dart';
 import '../services/auth_service.dart';
@@ -179,6 +181,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: () => promptJoinWatchParty(context),
               ),
               const _GroupLabel('Your watching'),
+              if (DownloadStore.supported)
+                SettingsRow(
+                  icon: Icons.download_outlined,
+                  title: 'Downloads',
+                  subtitle: downloadsHint,
+                  onTap: () => openDownloads(context),
+                ),
               SettingsRow(
                 icon: Icons.insights_outlined,
                 title: 'Month and year in review',
