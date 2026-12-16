@@ -18,7 +18,7 @@ class CatalogService {
   CatalogService._();
 
   static Future<LibraryResponse> fetchLibrary() async {
-    final data = await ApiClient.get('/api/library?titles=1') as Map<String, dynamic>;
+    final data = await ApiClient.get('/api/library?titles=1&versions=1') as Map<String, dynamic>;
     return LibraryResponse.fromJson(data);
   }
 
@@ -29,10 +29,10 @@ class CatalogService {
   }
 
   /// A library video, or a title by its own id ("tmdb:tv:1396:s1e2"), with a player for every
-  /// source (`all=1`): whether one has it is asked when the viewer picks it. Throws [VideoMoved]
-  /// for a title the library has added since.
+  /// source (`all=1`): whether one has it is asked when the viewer picks it. A film's other versions
+  /// are among the sources (`versions=1`). Throws [VideoMoved] for a title the library has added since.
   static Future<VideoResponse> fetchVideo(String fileId) async {
-    final data = await ApiClient.get('/api/video/${Uri.encodeComponent(fileId)}?all=1') as Map<String, dynamic>;
+    final data = await ApiClient.get('/api/video/${Uri.encodeComponent(fileId)}?all=1&versions=1') as Map<String, dynamic>;
     final moved = data['movedTo'];
     if (moved is String) throw VideoMoved(moved);
     return VideoResponse.fromJson(data);

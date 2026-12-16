@@ -4,6 +4,7 @@ import { ApiError } from "../../lib/api";
 import AdminShell from "../../components/admin/AdminShell";
 import VideoCurationForm from "../../components/admin/VideoCurationForm";
 import ArtworkPanel from "../../components/admin/ArtworkPanel";
+import VersionsPanel from "../../components/admin/VersionsPanel";
 import EmbedEditor from "../../components/admin/EmbedEditor";
 import { VideoTracksPanel } from "../../components/admin/TracksPanel";
 import NotFoundPage from "../NotFoundPage";
@@ -24,7 +25,7 @@ export default function AdminCatalogVideoPage() {
 
   if (error || !data) return <NotFoundPage />;
 
-  const { video, parentFolder, subtitleSetOptions, isTopLevel } = data;
+  const { video, parentFolder, subtitleSetOptions, isTopLevel, versions } = data;
   const displayName = video.title ?? video.driveName;
 
   const handleDelete = () => {
@@ -80,6 +81,9 @@ export default function AdminCatalogVideoPage() {
             hasDriveThumbnail={false}
             currentTitle={video.title}
           />
+          {!!versions?.length && (
+            <VersionsPanel key={fileId} fileId={fileId!} versions={versions} typedLabel={video.versionLabel ?? null} />
+          )}
         </div>
       )}
 

@@ -10,10 +10,17 @@ export function progressPercent(progress: Pick<WatchProgress, "positionSeconds" 
 }
 
 /** Every progress record the library response carries, keyed by fileId: the library's own list
- * (finished titles too) overlaid with Continue Watching. */
+ * (finished titles too) overlaid with Continue Watching. A film in several versions goes by the one
+ * played last, whose own `fileId` is what to carry on with. */
 export function libraryProgressMap(data: LibraryResponse | undefined): Map<string, WatchProgress> {
   const map = new Map<string, WatchProgress>();
   for (const entry of data?.progress ?? []) map.set(entry.fileId, entry);
   for (const entry of data?.continueWatching ?? []) map.set(entry.progress.fileId, entry.progress);
+  for (const item of data?.videos ?? []) {
+    if (item.kind !== "video" || !item.versions) continue;
+    const played = item.versions.flatMap((v) => map.get(v.id) ?? []);
+    const last = played.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+    if (last) map.set(item.id, last);
+  }
   return map;
 }

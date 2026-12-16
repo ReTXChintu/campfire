@@ -32,7 +32,8 @@ export default function VideoCard({
   const browserPlayable = playsInBrowser(item.mimeType);
 
   return (
-    <Link to={`/watch/${item.id}`} className="group block rounded-xl">
+    // Of a film's versions, the one under way.
+    <Link to={`/watch/${progress && !progress.completed ? progress.fileId : item.id}`} className="group block rounded-xl">
       <Poster path={`/api/thumbnail/${item.id}`} title={item.name} id={item.id} ratio={ratio}>
         <div className="absolute inset-x-1.5 top-1.5 flex items-start justify-between gap-2">
           <PosterBadge tone={browserPlayable ? "neutral" : "warn"}>{formatLabel(item.mimeType)}</PosterBadge>
@@ -53,6 +54,12 @@ export default function VideoCard({
         {item.year && (
           <>
             <span>{item.year}</span>
+            <span aria-hidden="true">·</span>
+          </>
+        )}
+        {item.versions && (
+          <>
+            <span>{item.versions.length} versions</span>
             <span aria-hidden="true">·</span>
           </>
         )}

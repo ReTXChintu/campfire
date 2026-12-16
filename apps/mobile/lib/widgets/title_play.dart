@@ -15,6 +15,13 @@ void playFrom(BuildContext context, {required String type, required String id, i
   router.push(playRoute(type: type, id: id, season: season, episode: episode, source: source));
 }
 
+/// Leaves the details panel this sits in and plays one version of a film.
+void playVersion(BuildContext context, String fileId) {
+  final router = GoRouter.of(context);
+  Navigator.of(context).maybePop();
+  router.push(versionRoute(fileId));
+}
+
 /// What a Play button opens: the sources added in admin, each playing the title from itself
 /// (web components/explore/SourceMenu.tsx). Whether a source has it is only known by trying it.
 class SourceMenu extends StatefulWidget {
@@ -30,7 +37,9 @@ class SourceMenu extends StatefulWidget {
 }
 
 class _SourceMenuState extends State<SourceMenu> {
-  late Future<List<ViewerSource>> _sources = TitleService.fetchSources();
+  late Future<List<ViewerSource>> _sources = _fetch();
+
+  Future<List<ViewerSource>> _fetch() => TitleService.fetchSources(film: widget.type == 'movie' ? widget.id : null);
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +53,7 @@ class _SourceMenuState extends State<SourceMenu> {
                 child: Text('The sources did not load.', style: TextStyle(color: AppColors.danger, fontSize: 13)),
               ),
               TextButton(
-                onPressed: () => setState(() => _sources = TitleService.fetchSources()),
+                onPressed: () => setState(() => _sources = _fetch()),
                 child: const Text('Try again'),
               ),
             ],
@@ -64,14 +73,16 @@ class _SourceMenuState extends State<SourceMenu> {
               SourceChoice(
                 name: source.name,
                 autofocus: i == 0,
-                onTap: () => playFrom(
-                  context,
-                  type: widget.type,
-                  id: widget.id,
-                  season: widget.season,
-                  episode: widget.episode,
-                  source: source.id,
-                ),
+                onTap: () => source.fileId != null
+                    ? playVersion(context, source.fileId!)
+                    : playFrom(
+                        context,
+                        type: widget.type,
+                        id: widget.id,
+                        season: widget.season,
+                        episode: widget.episode,
+                        source: source.id,
+                      ),
               ),
           ],
         );

@@ -27,6 +27,8 @@ import { deleteProgressForFile } from "../../lib/progress";
 import { endWatchPartiesForFile } from "../../lib/watchParties";
 import { convertSrtTextToVtt, probeStreams, trashDriveFile } from "../../lib/drive";
 import { storableTiersFor } from "../../lib/qualityLadder";
+import { listVideosByParent } from "../../lib/catalogVideos";
+import { filmKey, MAX_VERSION_LABEL, setVersion, sortVersions, versionLabels } from "../../lib/versions";
 
 const router = Router();
 
@@ -54,7 +56,39 @@ router.get("/:fileId", requireAdmin, async (req, res) => {
   // Only top-level videos (movies) get their own TMDb title match; an episode instead carries
   // `episodeArtwork`, filled in from its series' season listing (see lib/episodeArtwork.ts).
   const isTopLevel = video.parentFolderId === env.driveRootFolderId;
-  res.json({ video, parentFolder, subtitleSetOptions, isTopLevel });
+  // The film's files in the library, published or not, as viewers will see them named.
+  const film = filmKey(video);
+  const docs = film ? sortVersions((await listVideosByParent(video.parentFolderId)).filter((v) => filmKey(v) === film)) : [];
+  const labels = versionLabels(docs);
+  const versions = docs.map((v, i) => ({
+    id: v._id, label: labels[i], driveName: v.driveName, status: v.status, durationSeconds: v.durationSeconds, main: i === 0,
+  }));
+  res.json({ video, parentFolder, subtitleSetOptions, isTopLevel, versions });
+});
+
+/** Body `{ label?, main? }`: what this version of the film is called ("" goes back to what the
+ * file's name says), and whether it's the one that plays when a viewer picks none. */
+router.put("/:fileId/version", requireAdmin, async (req, res) => {
+  const { label, main } = (req.body ?? {}) as { label?: unknown; main?: unknown };
+  if ((label !== undefined && typeof label !== "string") || (main !== undefined && typeof main !== "boolean") || (label === undefined && main === undefined)) {
+    res.status(400).json({ error: "Send a label, or whether this is the main version" });
+    return;
+  }
+  if (typeof label === "string" && label.trim().length > MAX_VERSION_LABEL) {
+    res.status(400).json({ error: `Keep the version's name to ${MAX_VERSION_LABEL} characters` });
+    return;
+  }
+  const video = await getCatalogVideo(req.params.fileId);
+  if (!video) {
+    res.status(404).json({ error: "Video not found" });
+    return;
+  }
+  if (!filmKey(video)) {
+    res.status(400).json({ error: "Only a film matched to TMDb has versions. Match it first." });
+    return;
+  }
+  await setVersion(video, { label, main });
+  res.json({ ok: true });
 });
 
 router.patch("/:fileId", requireAdmin, async (req, res) => {

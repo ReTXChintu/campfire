@@ -7,6 +7,7 @@ import { getDb } from "./mongodb";
 import type { WatchProgress } from "./progress";
 import { parseTitleId } from "./tmdbRef";
 import { seriesOf } from "./upNext";
+import { filmKey } from "./versions";
 
 /**
  * A viewer's month or year in review, from their own watch history: how much they watched, of
@@ -106,7 +107,8 @@ export async function recap(userId: string, period: RecapPeriod, ageLimit: numbe
     if (video.parentFolderId === env.driveRootFolderId) {
       if (!allows(ageLimit, video.artwork?.certificate)) continue;
       add(
-        `video:${video._id}`,
+        // A film's versions are one film (lib/versions.ts).
+        filmKey(video) ?? `video:${video._id}`,
         () => ({
           title: video.title ?? video.driveName, kind: "movie", posterUrl: poster(video.artwork), episodes: null, minutes: 0,
           genres: video.artwork?.genres ?? [], target: { kind: "video", id: video._id },

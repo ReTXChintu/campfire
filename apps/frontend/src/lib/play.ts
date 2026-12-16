@@ -15,11 +15,12 @@ export function playHref(ref: Pick<TmdbRef, "type" | "id" | "season" | "episode"
   return `/play/${ref.type}/${ref.id}?${query}`;
 }
 
-/** The sources added in admin, in its order. */
-export function useSources() {
+/** The sources added in admin, in its order. For a film (its TMDb id), the versions of it the
+ * library has are choices of their own (lib/versions.ts). */
+export function useSources(film: string | null) {
   return useQuery({
-    queryKey: ["viewer-sources"],
-    queryFn: () => apiGet<{ sources: ViewerSource[] }>("/api/sources").then((r) => r.sources),
+    queryKey: ["viewer-sources", film],
+    queryFn: () => apiGet<{ sources: ViewerSource[] }>(`/api/sources${film ? `?film=${film}` : ""}`).then((r) => r.sources),
     staleTime: 60_000,
   });
 }

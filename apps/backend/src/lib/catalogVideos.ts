@@ -3,6 +3,7 @@ import type { RenditionHeight } from "./qualityLadder";
 import type { ArtworkFields } from "./artwork";
 import type { FileTracks, TrackNaming } from "./mediaTracks";
 import { deleteFileEmbeds } from "./embed";
+import type { VersionFields } from "./versions";
 
 export type CatalogVideoStatus = "pending" | "curated" | "published";
 
@@ -48,7 +49,8 @@ export type CatalogVideo = {
   curatedAt: Date | null;
   curatedBy: string | null;
   updatedAt: Date;
-} & ArtworkFields;
+} & ArtworkFields &
+  VersionFields;
 
 async function collection() {
   const db = await getDb();

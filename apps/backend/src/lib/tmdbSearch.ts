@@ -1,7 +1,9 @@
 import { env } from "../config/env";
+import type { CatalogVideo } from "./catalogVideos";
 import { getDb } from "./mongodb";
 import { findOpenRequestsByTmdbIds, type MediaRequest, type MediaRequestStatus } from "./mediaRequests";
 import { parseReferenceLink, tmdbFetch } from "./referenceLink";
+import { groupVersions } from "./versions";
 
 /** The request form's title search: the requester types a name, picks the right TMDb result, and
  * the request goes in with that title and its exact TMDb link — so the admin gets precisely the
@@ -66,17 +68,25 @@ export async function libraryMatches(keys: { tmdbType: "movie" | "tv"; tmdbId: s
   const found = new Map<string, { kind: "folder" | "video"; id: string }>();
   if (!ids.length) return found;
   const db = await getDb();
-  const query = { status: "published", "artwork.tmdbId": { $in: ids } };
+  const query = { status: "published" as const, "artwork.tmdbId": { $in: ids } };
   const projection = { _id: 1, "artwork.tmdbType": 1, "artwork.tmdbId": 1 };
-  type Row = { _id: string; artwork: { tmdbType: "movie" | "tv"; tmdbId: string } };
-  const [folders, videos] = await Promise.all([
+  type Row = { _id: string; artwork?: { tmdbType: "movie" | "tv"; tmdbId: string } | null };
+  const [folders, files] = await Promise.all([
     db.collection<Row>("catalogFolders").find(query, { projection }).toArray(),
-    db.collection<Row>("catalogVideos").find(query, { projection }).toArray(),
+    db
+      .collection<CatalogVideo>("catalogVideos")
+      .find(query, {
+        projection: { ...projection, "artwork.title": 1, driveName: 1, title: 1, createdAt: 1, versionLabel: 1, mainVersion: 1 },
+      })
+      .toArray(),
   ]);
+  // Of a film's versions (lib/versions.ts), the one that plays when none is picked.
+  const videos: Row[] = groupVersions(files).map(([first]) => first);
   // A series is normally a folder and a film normally a single video, so when one title is in the
   // library both ways (a film inside its own folder of extras, say) that's the one to link to.
   const add = (rows: Row[], kind: "folder" | "video", preferredFor: "movie" | "tv") => {
     for (const row of rows) {
+      if (!row.artwork) continue;
       const key = keyOf(row.artwork.tmdbType, row.artwork.tmdbId);
       if (!found.has(key) || row.artwork.tmdbType === preferredFor) found.set(key, { kind, id: row._id });
     }

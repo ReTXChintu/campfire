@@ -6,18 +6,46 @@ class ViewerSource {
   final String id;
   final String name;
 
-  const ViewerSource({required this.id, required this.name});
+  /// One version of a film among several in the library (backend lib/versions.ts): the file it is.
+  /// The one being watched is plain "drive".
+  final String? fileId;
+
+  const ViewerSource({required this.id, required this.name, this.fileId});
 
   static ViewerSource? tryParse(Object? json) {
     if (json is! Map<String, dynamic>) return null;
     final id = json['id'];
     final name = json['name'];
     if (id is! String || name is! String) return null;
-    return ViewerSource(id: id, name: name);
+    final fileId = json['fileId'];
+    return ViewerSource(id: id, name: name, fileId: fileId is String ? fileId : null);
   }
 
   static List<ViewerSource> listOf(Object? json) => [for (final e in (json as List? ?? const [])) ?ViewerSource.tryParse(e)];
 }
+
+/// A film's version in the library: an extended cut, the OTT release, cuts A and B.
+typedef FilmVersion = ({String id, String label});
+
+/// The versions in a library card or a title's details; empty when there's only one.
+List<FilmVersion> filmVersionsOf(Object? json) => [
+      for (final v in (json is List ? json : const []))
+        if (v is Map<String, dynamic> && v['id'] is String) (id: v['id'] as String, label: v['label'] as String? ?? 'Original'),
+    ];
+
+/// The file of another version than the one being watched, when that's what the choice [id] is
+/// (web lib/versions.ts).
+String? otherVersion(List<ViewerSource> sources, String id, String watching) {
+  final fileId = sources.where((s) => s.id == id).firstOrNull?.fileId;
+  return fileId == null || fileId == watching ? null : fileId;
+}
+
+/// Watching a version, from the library's own file of it.
+String versionRoute(String fileId) => '/watch/$fileId?source=drive';
+
+/// "Weapons (Extended)"; the title alone when it already says so.
+String titleWithVersion(String title, String? version) =>
+    version == null || version.isEmpty || title.toLowerCase().contains(version.toLowerCase()) ? title : '$title ($version)';
 
 /// Which of Campfire's own player controls a source leaves on.
 class PlayerFeatures {

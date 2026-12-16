@@ -142,6 +142,9 @@ export type CatalogFolder = {
   updatedAt: string;
 } & ArtworkFields;
 
+/** A film's versions (backend lib/versions.ts). */
+type VersionFields = { versionLabel?: string | null; mainVersion?: boolean };
+
 export type CatalogVideoStatus = "pending" | "curated" | "published";
 
 export type RenditionStatus = "queued" | "processing" | "done" | "failed";
@@ -172,7 +175,8 @@ export type CatalogVideo = {
   curatedAt: string | null;
   curatedBy: string | null;
   updatedAt: string;
-} & ArtworkFields;
+} & ArtworkFields &
+  VersionFields;
 
 /** One slide of the Home spotlight carousel. `kind` describes what the badge is saying, not what
  * the item is: "new"/"featured" are library picks, "request" is a title somebody asked for that
@@ -336,7 +340,12 @@ export type FolderSeriesResponse = {
 export type FolderResponse = FolderFlatResponse | FolderSeriesResponse;
 
 /** Somewhere a viewer can play from. */
-export type ViewerSource = { id: string; name: string };
+export type ViewerSource = {
+  id: string;
+  name: string;
+  /** One version of a film among several in the library: the file it is (lib/versions.ts). */
+  fileId?: string;
+};
 
 export type VideoResponse = {
   /** Alone, in answer to a title that's watched somewhere else by now. */
@@ -364,6 +373,8 @@ export type VideoResponse = {
   players?: PlayerOption[];
   /** Every source there is, whether it has this or not; absent from an older backend. */
   sources?: ViewerSource[];
+  /** Which version of the film this is ("Extended"); null when there's only the one. */
+  version?: string | null;
   /** An episode of a series that isn't in the library. */
   seriesTitle?: string | null;
   /** Just the embedded ones, as a backend before `players` sent them. */

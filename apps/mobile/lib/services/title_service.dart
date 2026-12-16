@@ -28,8 +28,13 @@ class TitleService {
   static List<ViewerSource>? _sources;
   static DateTime _sourcesAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// The sources added in admin, in its order. Kept a minute.
-  static Future<List<ViewerSource>> fetchSources() async {
+  /// The sources added in admin, in its order. Kept a minute. For a [film] (its TMDb id), the
+  /// versions of it the library has are choices of their own, so that's asked each time.
+  static Future<List<ViewerSource>> fetchSources({String? film}) async {
+    if (film != null) {
+      final data = await ApiClient.get('/api/sources?film=${Uri.encodeQueryComponent(film)}') as Map<String, dynamic>;
+      return ViewerSource.listOf(data['sources']);
+    }
     final cached = _sources;
     if (cached != null && DateTime.now().difference(_sourcesAt) < const Duration(minutes: 1)) return cached;
     final data = await ApiClient.get('/api/sources') as Map<String, dynamic>;

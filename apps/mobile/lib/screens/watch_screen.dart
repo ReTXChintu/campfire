@@ -105,12 +105,20 @@ class _WatchScreenState extends State<WatchScreen> {
     });
   }
 
-  void _select(String id, double? position) => setState(() {
-        _chosen = id;
-        _failed.remove(id);
-        _startAt = position ?? _startAt;
-        _attempt++;
-      });
+  void _select(List<ViewerSource> choices, String id, double? position) {
+    // Another version of the film is another file, with a length and a saved place of its own.
+    final version = otherVersion(choices, id, widget.fileId);
+    if (version != null) {
+      context.pushReplacement(versionRoute(version));
+      return;
+    }
+    setState(() {
+      _chosen = id;
+      _failed.remove(id);
+      _startAt = position ?? _startAt;
+      _attempt++;
+    });
+  }
 
   void _playerFailed(String id, double? position) => setState(() {
         _chosen = id;
@@ -167,6 +175,7 @@ class _WatchScreenState extends State<WatchScreen> {
   Widget _player(VideoResponse video) {
     final players = video.players;
     final choices = playChoices(players, video.sources);
+    void select(String id, double? position) => _select(choices, id, position);
     WatchPartyOverlay party({required Widget child, String? source}) => WatchPartyOverlay(
           key: ValueKey(video.fileId),
           fileId: video.fileId,
@@ -203,7 +212,7 @@ class _WatchScreenState extends State<WatchScreen> {
         failed: selected == null
             ? null
             : choices.where((c) => c.id == selected).firstOrNull ?? ViewerSource(id: selected, name: 'that source'),
-        onSelect: (id) => _select(id, null),
+        onSelect: (id) => select(id, null),
         onBack: () => _leave(video),
       );
     }
@@ -254,8 +263,15 @@ class _WatchScreenState extends State<WatchScreen> {
           startAt: _startAt ?? (video.initialCompleted ? 0 : video.initialPositionSeconds),
           others: others,
           onSelect: following
-              ? (id, _) => _syncController.moveParty(source: id == 'drive' ? null : id, movesSource: true)
-              : _select,
+              ? (id, _) {
+                  final version = otherVersion(choices, id, video.fileId);
+                  _syncController.moveParty(
+                    fileId: version,
+                    source: version != null || id == 'drive' ? null : id,
+                    movesSource: true,
+                  );
+                }
+              : select,
           onFailed: following ? () {} : () => _playerFailed(player.id, null),
           onExit: () => _leave(video),
           onNext: next == null
@@ -281,7 +297,7 @@ class _WatchScreenState extends State<WatchScreen> {
         sources: choices,
         startAt: _startAt,
         onFailed: (position) => _playerFailed(player.id, position),
-        onSwitchSource: _select,
+        onSwitchSource: select,
       );
     }
 
@@ -310,7 +326,7 @@ class _WatchScreenState extends State<WatchScreen> {
         startAt: inParty ? null : _startAt,
         // With nowhere else to go, its own message says what's wrong.
         onFailed: !inParty && choices.length > 1 ? (position) => _playerFailed(driveId, position) : null,
-        onSwitchSource: inParty ? null : _select,
+        onSwitchSource: inParty ? null : select,
         // The library's own file can be downloaded to watch offline.
         downloadButton: video.isTitle
             ? null

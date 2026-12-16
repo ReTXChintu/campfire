@@ -42,6 +42,7 @@ import { episodeMeta, titleMeta } from "../lib/catalogMeta";
 import { episodeItem, nextEpisode, seriesOf, suggestionsFor, type UpNextItem } from "../lib/upNext";
 import { AGE_LIMITED, allows, libraryCertificate, videoAllowed } from "../lib/ageLimit";
 import type { CatalogArtwork, CatalogEpisodeArtwork } from "../lib/artwork";
+import { filmKey, groupVersions, versionLabels, versionsOf, withVersions } from "../lib/versions";
 
 const router = Router();
 
@@ -159,7 +160,18 @@ router.get("/library", requireAuth, async (req, res) => {
   // Kids mode (lib/ageLimit.ts): an account with an age limit has only the titles that fit it.
   const ageLimit = req.authUser!.ageLimit;
   const folderDocs = allFolderDocs.filter((f) => allows(ageLimit, f.artwork?.certificate));
-  const videoDocs = allVideoDocs.filter((v) => allows(ageLimit, v.artwork?.certificate));
+  const allowedVideos = allVideoDocs.filter((v) => allows(ageLimit, v.artwork?.certificate));
+  // A film in several versions (lib/versions.ts) is one card, for a client that can offer them; an
+  // app from before that keeps a card per file, or it would have no way to the others.
+  const grouped = groupVersions(allowedVideos);
+  const versionsById = new Map(req.query.versions === "1" ? grouped.filter((g) => g.length > 1).map((g) => [g[0]._id, g]) : []);
+  const videoDocs = req.query.versions === "1" ? grouped.map(([first]) => first) : allowedVideos;
+  const versionFacts = (id: string) => {
+    const docs = versionsById.get(id);
+    if (!docs) return {};
+    const labels = versionLabels(docs);
+    return { versions: docs.map((v, i) => ({ id: v._id, label: labels[i] })) };
+  };
 
   const folders = naturalSort(
     folderDocs.map((f) => ({
@@ -177,6 +189,7 @@ router.get("/library", requireAuth, async (req, res) => {
       name: v.title!,
       mimeType: v.mimeType,
       ...cardFacts(v),
+      ...versionFacts(v._id),
     })),
   );
   const items: (CatalogListItem & { curatedAt: Date | null })[] = [
@@ -189,7 +202,8 @@ router.get("/library", requireAuth, async (req, res) => {
       curatedAt: f.curatedAt,
       ...cardFacts(f),
     })),
-    ...videoDocs.map((v) => ({
+    // The spotlight has a film once whichever client asks.
+    ...grouped.map(([v]) => ({
       kind: "video" as const,
       id: v._id,
       name: v.title!,
@@ -237,7 +251,8 @@ router.get("/library", requireAuth, async (req, res) => {
           const found = await findByTmdb(parseTitleId(progress.fileId)!);
           const own = found?.kind === "video" ? await getCatalogVideo(found.id) : null;
           if (own) {
-            if (continueWatching.some((p) => p.fileId === own._id)) return null;
+            const itsFiles = allVideoDocs.filter((v) => filmKey(v) === filmKey(own)).map((v) => v._id);
+            if (continueWatching.some((p) => p.fileId === own._id || (filmKey(own) && itsFiles.includes(p.fileId)))) return null;
             return { item: { kind: "video" as const, id: own._id, name: own.title!, mimeType: own.mimeType }, progress };
           }
           const item = await titleCard(progress.fileId);
@@ -248,6 +263,12 @@ router.get("/library", requireAuth, async (req, res) => {
         const ref = tmdbRefOf(video);
         const watchedAt = ref ? watched.get(titleKey(ref.type, ref.id)) : undefined;
         if (watchedAt && watchedAt >= progress.updatedAt) return null;
+        // Two versions of a film under way are one film, at the one played last (newest first here).
+        const film = filmKey(video);
+        const last = film
+          ? continueWatching.find((p) => p.fileId === video._id || allVideoDocs.some((v) => v._id === p.fileId && filmKey(v) === film))
+          : undefined;
+        if (last && last.fileId !== progress.fileId) return null;
         return {
           item: { kind: "video" as const, id: video._id, name: video.title!, mimeType: video.mimeType },
           progress,
@@ -358,7 +379,7 @@ router.get("/library", requireAuth, async (req, res) => {
     // was watched. Older clients ignore it.
     progress: await getProgressForFiles(
       req.authUser!.userId,
-      videos.map((v) => v.id),
+      allowedVideos.map((v) => v._id),
     ),
   });
 });
@@ -485,7 +506,9 @@ router.get("/video/:fileId", requireAuth, async (req, res) => {
     ]);
     const episodeList = orderEpisodes(episodeDocs.map(episodeRow));
     const index = episodeList.findIndex((e) => e.id === fileId);
-    nextFileId = index >= 0 ? (episodeList[index + 1]?.id ?? null) : null;
+    // In a film's own folder the other files are versions and extras of it: none is next.
+    const inFilm = (await seriesOf(video))?.artwork?.tmdbType === "movie";
+    nextFileId = index >= 0 && !inFilm ? (episodeList[index + 1]?.id ?? null) : null;
     previousFileId = index >= 0 ? (episodeList[index - 1]?.id ?? null) : null;
     episodes = episodeList;
     progressByFileId = Object.fromEntries(
@@ -548,12 +571,13 @@ router.get("/video/:fileId", requireAuth, async (req, res) => {
   // Audio and subtitle tracks under the names an admin gave them, and which ones to start on —
   // the viewer's own picks first, then their profile's languages, then the admin's default (see
   // startTracks in lib/mediaTracks.ts). Older apps keep using the initial* fields above.
-  const [{ merged: naming, folders }, user, players, sources] = await Promise.all([
+  const [{ merged: naming, folders }, user, players, sources, versions] = await Promise.all([
     namingForVideo(video),
     getUserById(req.authUser!.userId),
     // Every source, for a client whose viewer picks one; an app is only sent what's known to have it.
     playersFor(video, { all: req.query.all === "1" }),
     listViewerSources(),
+    versionsOf(video),
   ]);
   const tracks = video.tracks && !video.tracks.error ? video.tracks : null;
   const viewerTracks = effectiveTracks(tracks, naming);
@@ -618,7 +642,10 @@ router.get("/video/:fileId", requireAuth, async (req, res) => {
     outroStart: video.outroStart,
     // Every way to play it, in the order to try them (lib/videoSources.ts).
     players,
-    sources,
+    // For a client that can switch between a film's versions, each is a choice with the file it is.
+    sources: req.query.versions === "1" ? withVersions(sources, versions, fileId) : sources,
+    /** Which version of the film this is ("Extended"); null for the only one, unless it says. */
+    version: versions.labels[versions.docs.findIndex((v) => v._id === fileId)] ?? null,
     // Just the embedded ones, for the apps, which offer those before the file.
     embeds: players.flatMap((p) => (p.kind === "embed" ? [{ provider: p.name, url: p.url }] : [])),
   });

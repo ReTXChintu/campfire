@@ -3,7 +3,7 @@ import { apiDelete, apiGet, apiPost } from "../lib/api";
 import type { LibraryResponse, FolderResponse, LanguageOption, VideoResponse } from "../lib/types";
 
 export function useLibrary() {
-  return useQuery({ queryKey: ["library"], queryFn: () => apiGet<LibraryResponse>("/api/library?titles=1") });
+  return useQuery({ queryKey: ["library"], queryFn: () => apiGet<LibraryResponse>("/api/library?titles=1&versions=1") });
 }
 
 /** Takes a video off Continue watching (its saved place goes). Gone from the row at once. */
@@ -40,8 +40,9 @@ export function useFolder(folderId: string, season: string | null) {
 export function useVideo(fileId: string) {
   return useQuery({
     queryKey: ["video", fileId],
-    // `all`: how to play from every source, not only the ones known to have it.
-    queryFn: () => apiGet<VideoResponse>(`/api/video/${encodeURIComponent(fileId)}?all=1`),
+    // `all`: how to play from every source, not only the ones known to have it. `versions`: a film's
+    // other versions among them.
+    queryFn: () => apiGet<VideoResponse>(`/api/video/${encodeURIComponent(fileId)}?all=1&versions=1`),
   });
 }
 

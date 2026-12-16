@@ -26,6 +26,8 @@ export type CatalogVideoListItem = {
   overview?: string | null;
   runtimeMinutes?: number | null;
   airDate?: string | null;
+  /** A film the library has in more than one version: all of them, this one first. */
+  versions?: { id: string; label: string | null }[];
 } & CardFacts;
 
 export type CatalogFolderListItem = {

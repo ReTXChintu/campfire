@@ -58,6 +58,7 @@ sealed class CatalogListItem {
             overview: json['overview'] as String?,
             runtimeMinutes: (json['runtimeMinutes'] as num?)?.toInt(),
             airDate: json['airDate'] as String?,
+            versions: filmVersionsOf(json['versions']),
           );
   }
 }
@@ -85,6 +86,9 @@ class CatalogVideoItem extends CatalogListItem {
   final int? runtimeMinutes;
   final String? airDate;
 
+  /// A film the library has in more than one version: all of them, this one first. Else empty.
+  final List<FilmVersion> versions;
+
   const CatalogVideoItem({
     required super.id,
     required super.name,
@@ -97,6 +101,7 @@ class CatalogVideoItem extends CatalogListItem {
     this.overview,
     this.runtimeMinutes,
     this.airDate,
+    this.versions = const [],
   });
 }
 
@@ -106,6 +111,7 @@ class WatchProgress {
   final double positionSeconds;
   final double durationSeconds;
   final bool completed;
+  final DateTime? updatedAt;
 
   const WatchProgress({
     required this.fileId,
@@ -113,6 +119,7 @@ class WatchProgress {
     required this.positionSeconds,
     required this.durationSeconds,
     required this.completed,
+    this.updatedAt,
   });
 
   factory WatchProgress.fromJson(Map<String, dynamic> json) => WatchProgress(
@@ -121,6 +128,7 @@ class WatchProgress {
     positionSeconds: (json['positionSeconds'] as num).toDouble(),
     durationSeconds: (json['durationSeconds'] as num? ?? 0).toDouble(),
     completed: json['completed'] as bool? ?? false,
+    updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
   );
 
   /// How much of the bar to fill. A finished title is a *full* bar, not the 95% the completion
@@ -641,7 +649,8 @@ class VideoResponse {
 
   factory VideoResponse.fromJson(Map<String, dynamic> json) => VideoResponse(
     fileId: json['fileId'] as String,
-    title: (json['title'] as String?) ?? '',
+    // Which version of the film it is, when there's more than one, is part of what it's called.
+    title: titleWithVersion((json['title'] as String?) ?? '', json['version'] as String?),
     meta: TitleMeta.fromJson(json),
     episode: EpisodeMeta.tryParse(json['episode']),
     upNext: UpNextItem.tryParse(json['upNext']),

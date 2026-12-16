@@ -1,4 +1,5 @@
 import 'media_request.dart';
+import 'play.dart';
 
 /// Explore — all of TMDb, not just the library, and where each title streams in India. Shapes
 /// mirror apps/backend/src/lib/explore.ts. Images are TMDb CDN URLs, loaded directly (no auth).
@@ -133,6 +134,9 @@ class ExploreDetail {
   /// first, before playing it here. Empty from a server before this.
   final List<ExploreOffer> yours;
   final CatalogRef? inLibrary;
+
+  /// The film's versions in the library; empty when there's one or none.
+  final List<FilmVersion> versions;
   final TmdbExistingRequest? existingRequest;
 
   const ExploreDetail({
@@ -156,6 +160,7 @@ class ExploreDetail {
     this.rentBuy = const [],
     this.yours = const [],
     this.inLibrary,
+    this.versions = const [],
     this.existingRequest,
   });
 
@@ -212,6 +217,7 @@ class ExploreDetail {
       rentBuy: offers('rentBuy'),
       yours: offers('yours'),
       inLibrary: lib is Map<String, dynamic> ? CatalogRef.fromJson(lib) : null,
+      versions: filmVersionsOf(json['versions']),
       existingRequest: req is Map<String, dynamic> ? TmdbExistingRequest.fromJson(req) : null,
     );
   }

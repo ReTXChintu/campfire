@@ -5,6 +5,7 @@ import OpinionButtons from "./OpinionButtons";
 import type { VideoResponse } from "../lib/types";
 import { airDateLabel, episodeLabel, runtimeLabel } from "../lib/tmdbFormat";
 import { hasTitleLanguages, languageListLabel } from "../lib/titleLanguages";
+import { titleWithVersion } from "../lib/versions";
 
 /** "Audio: Hindi, Tamil · Subtitles: English", from the file's own tracks. */
 function LanguagesLine({ video }: { video: VideoResponse }) {
@@ -72,7 +73,7 @@ export default function NowPlayingInfo({ video }: { video: VideoResponse }) {
   return (
     <section className="mt-6 rounded-2xl border border-divider bg-surface p-4" aria-labelledby="now-playing-heading">
       <h2 id="now-playing-heading" className="text-xl font-semibold text-white">
-        {video.title}
+        {titleWithVersion(video.title ?? "", video.version)}
       </h2>
       <MetaLine meta={video} className="mt-1.5" />
       {video.tagline && <p className="mt-2 text-sm italic text-text-tertiary">{video.tagline}</p>}

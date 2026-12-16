@@ -2,6 +2,7 @@ import { env } from "../config/env";
 import { tmdbFetch } from "./referenceLink";
 import { serviceLinks, type ServiceLinks } from "./serviceLinks";
 import { libraryMatches, requestMatches, type TmdbSearchResult } from "./tmdbSearch";
+import { filmVersions, versionLabels, type FilmVersion } from "./versions";
 
 /**
  * Explore: all of TMDb, not just the library — rows of films and series to browse for anyone who
@@ -76,6 +77,8 @@ export type ExploreService = { id: number; name: string; logoUrl: string | null 
 export type ExploreOffer = { id: number; name: string; logoUrl: string | null; url: string };
 
 export type ExploreDetail = Omit<ExploreItem, "services"> & {
+  /** The film's versions in the library (lib/versions.ts); empty when there's one or none. */
+  versions: FilmVersion[];
   /** The title's wordmark. */
   logoUrl: string | null;
   anime: boolean;
@@ -679,7 +682,12 @@ export async function exploreDetail(
   const rentBuy = dedupe(offers(real([...(region?.rent ?? []), ...(region?.buy ?? [])]), title, watchLink, fallback, none), seen);
   const yours = [...stream, ...free].filter((o) => services.includes(o.id));
 
-  const [library, requests] = await Promise.all([libraryMatches([{ tmdbType: type, tmdbId }]), requestMatches([tmdbId], viewerId)]);
+  const [library, requests, files] = await Promise.all([
+    libraryMatches([{ tmdbType: type, tmdbId }]),
+    requestMatches([tmdbId], viewerId),
+    type === "movie" ? filmVersions(tmdbId) : [],
+  ]);
+  const labels = versionLabels(files);
   const key = `${type}:${tmdbId}`;
 
   return {
@@ -704,6 +712,7 @@ export async function exploreDetail(
     link,
     watch: { link: watchLink, stream, free, rentBuy, yours },
     inLibrary: library.get(key) ?? null,
+    versions: files.length > 1 ? files.map((v, i) => ({ id: v._id, label: labels[i]! })) : [],
     existingRequest: requests.get(key) ?? null,
   };
 }

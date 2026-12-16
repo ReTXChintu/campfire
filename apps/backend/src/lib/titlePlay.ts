@@ -8,6 +8,7 @@ import { getDb } from "./mongodb";
 import type { WatchProgress } from "./progress";
 import { findByTmdb, parseTitleId, titleId, tmdbKey, type TmdbRef } from "./tmdbRef";
 import type { UpNextItem } from "./upNext";
+import { filmVersions } from "./versions";
 import { listViewerSources, playersFor } from "./videoSources";
 
 /**
@@ -177,10 +178,24 @@ export async function playableVideo(id: string, email: string): Promise<CatalogV
   return video && (video.status === "published" || (video.status === "curated" && admin)) ? video : null;
 }
 
-/** Where a title plays: the library's own page for it, or the title's. */
-async function hrefOf(ref: TmdbRef): Promise<string> {
+/** Where a title plays: the library's own page for it, or the title's. Of a film's versions
+ * (lib/versions.ts), the one the viewer is partway through. */
+async function hrefOf(userId: string, ref: TmdbRef): Promise<string> {
   const found = await findByTmdb(ref);
-  if (found) return found.kind === "folder" ? `/folder/${found.id}` : `/watch/${found.id}`;
+  if (found?.kind === "folder") return `/folder/${found.id}`;
+  if (found) {
+    const versions = ref.type === "movie" ? (await filmVersions(ref.id)).map((v) => v._id) : [];
+    const last =
+      versions.length > 1
+        ? await (await getDb())
+            .collection<WatchProgress>("watchProgress")
+            .find({ userId, fileId: { $in: versions }, completed: { $ne: true } })
+            .sort({ updatedAt: -1 })
+            .limit(1)
+            .next()
+        : null;
+    return `/watch/${last?.fileId ?? found.id}`;
+  }
   return `/watch/${titleId(ref)}`;
 }
 
@@ -277,7 +292,7 @@ async function whatPlays(userId: string, ref: TmdbRef): Promise<TmdbRef> {
  * doesn't have it either. */
 export async function playTarget(userId: string, wanted: TmdbRef): Promise<{ href: string } | null> {
   const ref = await whatPlays(userId, wanted);
-  const href = await hrefOf(ref);
+  const href = await hrefOf(userId, ref);
   return parseTitleId(href.replace(/^\/watch\//, "")) && !(await titleVideo(ref)) ? null : { href };
 }
 

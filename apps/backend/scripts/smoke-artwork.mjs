@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MongoClient } from "mongodb";
 import { cleanedTitle, parseReleaseName, pickMatch } from "../src/lib/artwork.ts";
+import { editionOf, withoutEdition } from "../src/lib/editions.ts";
+import { versionLabels } from "../src/lib/versions.ts";
 import { guessSeasonNumber, matchSpecial, parseBonusNumber, parseEpisodeNumber } from "../src/lib/episodeArtwork.ts";
 
 let pass = 0;
@@ -60,6 +62,32 @@ for (const [raw, query, year] of names) {
   const got = parseReleaseName(raw);
   check(`"${raw.slice(0, 60)}" → "${query}"${year ? ` ${year}` : ""}`, got.query === query && got.year === year, JSON.stringify(got));
 }
+
+console.log("\nVersions of a film in filenames");
+const editions = [
+  ["Avengers.Endgame.Encore.2026.1080p.mkv", "Avengers: Endgame", "Encore"],
+  ["Animal (2023) Extended Cut 5.1 Hindi.mkv", "Animal", "Extended"],
+  ["Movie.Directors.Cut.DD5.1.mkv", "Movie", "Director's Cut"],
+  ["Dune.2021.IMAX.Extended.mkv", "Dune", "IMAX Extended"],
+  ["Film Cut A.mkv", "Film", "Version A"],
+  ["Film.Version.B.1080p.mkv", "Film", "Version B"],
+  ["Film (2020) {edition-Family Cut}.mkv", "Film", "Family Cut"],
+  ["Film.2020.1080p.mkv", "Film", null],
+  // Words of the film's own title aren't a version of it.
+  ["Uncut.Gems.2019.1080p.mkv", "Uncut Gems", null],
+  ["The.Matrix.Reloaded.2003.mkv", "The Matrix Reloaded", null],
+];
+for (const [raw, title, expected] of editions) {
+  check(`"${raw}" → ${expected ?? "no version"}`, editionOf(raw, title) === expected, JSON.stringify(editionOf(raw, title)));
+}
+check("a film is searched for without its version", withoutEdition("Weapons Extended Cut") === "Weapons" && withoutEdition("Encore") === "Encore");
+const copy = (_id, driveName, extra = {}) => ({ _id, driveName, title: "F", createdAt: new Date(0), artwork: { tmdbType: "movie", tmdbId: "1", title: "F" }, ...extra });
+const labelled = (...names) => versionLabels(names.map((n, i) => copy(String(i), n))).join();
+check("one that doesn't say is the original", labelled("F.mkv", "F.Extended.mkv") === "Original,Extended");
+check("copies that don't say go by where they're from", labelled("F.1080p.BluRay.mkv", "F.1080p.WEB-DL.mkv") === "Blu-ray,OTT");
+check("or their size, or language", labelled("F.1080p.mkv", "F.2160p.mkv") === "1080p,4K" && labelled("F.Hindi.mkv", "F.Tamil.mkv") === "Hindi,Tamil");
+check("or are numbered", labelled("F.mkv", "F2.mkv") === "Version 1,Version 2");
+check("no two are called the same", labelled("F.Extended.720p.mkv", "F.Extended.1080p.mkv") === "Extended · 720p,Extended · 1080p");
 
 console.log("\nTitles safe to replace");
 const asArtwork = (title) => ({ source: "auto", tmdbType: "movie", tmdbId: "1", title, year: null, overview: null, backdropPath: null, posterPath: null, matchedAt: new Date() });
@@ -253,6 +281,8 @@ const details = {
     id: 5, title: "Gargi", release_date: "2022-07-15", overview: "A father accused.",
     backdrop_path: "/brokenOnCdn.jpg", runtime: 141, vote_average: 7.9, vote_count: 60,
     genres: [{ name: "Drama" }],
+    // Back in cinemas four years later.
+    release_dates: { results: [{ iso_3166_1: "IN", release_dates: [{ certification: "UA", release_date: "2022-07-15T00:00:00.000Z" }, { certification: "", release_date: "2026-09-25T00:00:00.000Z" }] }] },
   },
   "tv/94997": {
     id: 94997, name: "House of the Dragon", first_air_date: "2022-08-21", overview: "Targaryens.",
@@ -422,6 +452,10 @@ await db.collection("catalogVideos").insertMany([
     titleOverridden: true,
     episodeArtwork: { seriesTmdbId: "101", season: 2, episode: 1, name: "Episode One", overview: "wrong", stillPath: null, airDate: null, runtimeMinutes: null, rating: null, matchedAt: new Date() },
   }),
+  // Versions of films: searched for as the film, whatever the version's own year.
+  video("v-gargi-encore", ROOT, "Gargi.Encore.2026.1080p.mkv", "Gargi.Encore.2026.1080p", { titleOverridden: false }),
+  video("v-gargi-typed", ROOT, "Gargi.2022.Extended.mkv", "Gargi Extended Cut"),
+  video("v-gargi-never", ROOT, "Gargi.Encore.2019.mkv", "Gargi.Encore.2019", { titleOverridden: false }),
   // A flat series: episodes straight inside the series folder, whose own name says "s2".
   video("v-latent-e1", "f-latent", "Latent S02E01.mkv", "Episode 1", { titleOverridden: false, episodeOrder: 1 }),
 ]);
@@ -486,6 +520,12 @@ try {
   check("movie with a messy filename matched to the 2025 film, not the 2007 one", weaponsDoc?.artwork?.tmdbId === "1078605", JSON.stringify(weaponsDoc?.artwork));
   const flippedDoc = await doc("video", "v-flipped");
   check("same-name film from another year is not taken", flippedDoc?.artwork == null && flippedDoc?.artworkTriedFor === "Flipped|2010", JSON.stringify(flippedDoc));
+  for (let i = 0; i < 40 && !(await doc("video", "v-gargi-never"))?.artworkTriedFor; i++) await sleep(250);
+  const encore = await doc("video", "v-gargi-encore");
+  check("a version is matched to its film by a later release's year, and takes its name", encore?.artwork?.tmdbId === "5" && encore.title === "Gargi", JSON.stringify(encore));
+  const typed = await doc("video", "v-gargi-typed");
+  check("a title an admin typed for a version is kept", typed?.artwork?.tmdbId === "5" && typed.title === "Gargi Extended Cut", JSON.stringify(typed));
+  check("a year the film never came out in isn't it", (await doc("video", "v-gargi-never"))?.artwork == null);
   check("unknown series stays unmatched", (await doc("folder", "f-unknown"))?.artwork == null);
   check("seasons and episodes get no title match of their own", (await doc("folder", "f-hotd-s1"))?.artwork === undefined && (await doc("video", "v-ep1"))?.artwork === undefined);
   await sleep(500); // let the background image warm-up land

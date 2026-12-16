@@ -46,7 +46,10 @@ class MediaCard extends StatelessWidget {
     return TvFocusable(
       autofocus: autofocus,
       borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: () => _isFolder ? context.push('/folder/${item.id}') : context.push('/watch/${item.id}'),
+      // Of a film's versions, the one under way.
+      onTap: () => context.push(_isFolder
+          ? '/folder/${item.id}'
+          : '/watch/${video != null && video.versions.isNotEmpty && progress?.completed == false ? progress!.fileId : item.id}'),
       child: Semantics(
         button: true,
         label: [meta.title, if (meta.hasAny) meta.line, ?remaining].join(', '),
@@ -166,7 +169,11 @@ class MediaCard extends StatelessWidget {
                     child: Text(
                       // TMDb's year first when the title is matched; the name's own parsed facts
                       // (quality, container) otherwise, exactly as before.
-                      [if (item.year != null) '${item.year}', if (meta.hasAny) meta.line].join(' · '),
+                      [
+                        if (item.year != null) '${item.year}',
+                        if (video != null && video.versions.isNotEmpty) '${video.versions.length} versions',
+                        if (meta.hasAny) meta.line,
+                      ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: AppColors.textTertiary, fontSize: 11.5),

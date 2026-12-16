@@ -37,7 +37,7 @@ function check(name, condition, detail) {
 // --- TMDb, Bunny and Cloudflare -------------------------------------------------------------------
 const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const ANIME = { "movie/129": "Anime Film", "tv/1429": "Anime Show" };
-const FILMS = { 603: "The Matrix", 700: "Nowhere Film", 701: "Draft Film", 702: "Late Film", 703: "Slow Film", 800: "Library Film", 13: "Thirteen" };
+const FILMS = { 603: "The Matrix", 700: "Nowhere Film", 701: "Draft Film", 702: "Late Film", 703: "Slow Film", 800: "Library Film", 900: "Cut Film", 901: "Folder Film", 13: "Thirteen" };
 const tmdb = (path) => {
   const anime = ANIME[path.slice(1)];
   if (anime) return { id: 1, title: anime, name: anime, original_language: "ja", genres: [{ id: 16, name: "Animation" }] };
@@ -467,6 +467,70 @@ try {
     check("the ones it streams on are theirs to open first", mine.length === 1 && mine[0].id === 8 && mine[0].name === "Netflix" && mine[0].url === "https://www.netflix.com/title/20557937", mine);
     const other = await signUp("subscriber");
     check("and only theirs", (await api("/api/explore/title/movie/603", { token: other })).body.title.watch.yours.length === 0);
+  }
+
+  // --- Versions of one film (lib/versions.ts) -----------------------------------------------------
+  {
+    const at = (minutes) => new Date(now.getTime() + minutes * 60_000);
+    const cut = (id, driveName, minutes, extra = {}) =>
+      video(id, ROOT, "Cut Film", { driveName, artwork: artwork("movie", "900", "Cut Film"), createdAt: at(minutes), ...extra });
+    await db.collection("catalogVideos").insertMany([
+      cut("cut-ext", "Cut.Film.1999.Extended.Cut.1080p.mkv", 0), cut("cut-plain", "Cut.Film.1999.1080p.mkv", 5),
+      cut("cut-draft", "Cut.Film.1999.Version.B.mkv", 9, { status: "curated" }),
+      video("in-a", "filmfolder", "A cut"), video("in-b", "filmfolder", "B cut"),
+    ]);
+    await db.collection("catalogFolders").insertOne(folder("filmfolder", ROOT, artwork("movie", "901", "Folder Film")));
+    const watcher = await signUp("versions");
+    const get = async (path, token = watcher) => (await api(path, { token })).body;
+    const place = (fileId, positionSeconds) =>
+      api("/api/progress", { token: watcher, method: "POST", body: { fileId, parentFolderId: ROOT, positionSeconds, durationSeconds: 100 } });
+    const films = async (query) => (await get(`/api/library${query}`)).videos.filter((v) => v.tmdb?.id === "900");
+
+    const grouped = await films("?titles=1&versions=1");
+    check("a film in versions is one card", grouped.length === 1 && grouped[0].id === "cut-plain", grouped);
+    check("which lists them, the plain release first", grouped[0].versions.map((v) => `${v.id}:${v.label}`).join() === "cut-plain:Original,cut-ext:Extended", grouped[0].versions);
+    check("a film in one has no list", (await get("/api/library?versions=1")).videos.find((v) => v.id === "lib").versions === undefined);
+    check("an older app keeps a card for each", (await films("")).length === 2);
+    const slides = (await get("/api/library")).spotlight.filter((x) => ["cut-plain", "cut-ext"].includes(x.id));
+    check("the spotlight has it once", slides.length <= 1, slides);
+
+    const choices = (await get("/api/sources?film=900")).sources;
+    check("playing it offers each version", choices.filter((c) => c.fileId).map((c) => `${c.id}=${c.name}`).join() === "drive:cut-plain=Drive · Original,drive:cut-ext=Drive · Extended", choices);
+    check("among the other sources", choices.length === (await get("/api/sources")).sources.length + 1);
+    check("a film in one is just the sources", !(await get("/api/sources?film=800")).sources.some((c) => c.fileId));
+    const watching = await get("/api/video/cut-ext?all=1&versions=1");
+    check("the one being watched is 'drive', the other a choice", watching.version === "Extended" && watching.sources.filter((c) => c.fileId).map((c) => c.id).join() === "drive:cut-plain,drive", watching.sources);
+    check("an app that can't switch isn't sent them", !(await get("/api/video/cut-ext?all=1")).sources.some((c) => c.fileId));
+    check("a draft isn't offered", !JSON.stringify(watching.sources).includes("cut-draft"));
+    check("nor is another version what to watch next", ![watching.upNext, ...watching.suggestions].some((u) => ["cut-plain", "cut-ext"].includes(u?.fileId)), watching.upNext);
+
+    check("Play goes to the main version", (await get("/api/title/movie/900/play")).href === "/watch/cut-plain");
+    await place("cut-plain", 20);
+    await sleep(20);
+    await place("cut-ext", 40);
+    check("or the one under way", (await get("/api/title/movie/900/play")).href === "/watch/cut-ext");
+    const under = (await get("/api/library?titles=1&versions=1")).continueWatching.map((c) => c.item.id);
+    check("two under way are one film to carry on with", under.join() === "cut-ext", under);
+    check("each has its own place", (await get("/api/video/cut-plain")).initialPositionSeconds === 20);
+    const gone = await api("/api/progress/cut-ext", { token: watcher, method: "DELETE" });
+    check("taken off Continue watching, all of it goes", gone.body.removed === 2 && (await get("/api/library?titles=1")).continueWatching.length === 0, gone.body);
+
+    const set = (id, body, token = admin) => api(`/api/admin/catalog/video/${id}/version`, { token, method: "PUT", body });
+    check("only the admin names versions", (await set("cut-ext", { label: "x" }, watcher)).status === 403);
+    check("not something that isn't a film", (await set("home", { label: "x" })).status === 400);
+    check("nor with a name too long, or with nothing", (await set("cut-ext", { label: "x".repeat(41) })).status === 400 && (await set("cut-ext", {})).status === 400);
+    await set("cut-ext", { label: "Family Cut", main: true });
+    const renamed = (await films("?versions=1"))[0];
+    check("the admin's name and main version are used", renamed.id === "cut-ext" && renamed.versions[0].label === "Family Cut", renamed);
+    await set("cut-plain", { main: true });
+    check("there's one main version", (await films("?versions=1"))[0].id === "cut-plain" && (await db.collection("catalogVideos").countDocuments({ mainVersion: true })) === 1);
+    await set("cut-ext", { label: "" });
+    const seen = (await api("/api/admin/catalog/video/cut-ext", { token: admin })).body.versions;
+    check("a blank name goes back to the file's", seen.find((v) => v.id === "cut-ext").label === "Extended", seen);
+    check("the admin sees the unpublished one too", seen.some((v) => v.id === "cut-draft" && v.label === "Version B" && v.status === "curated"), seen);
+
+    const inside = await get("/api/video/in-a?all=1");
+    check("in a film's own folder nothing follows as an episode", inside.nextFileId === null && inside.upNext?.fileId !== "in-b", inside.upNext);
   }
 
   if (HOLD) {

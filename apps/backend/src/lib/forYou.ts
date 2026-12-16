@@ -8,6 +8,7 @@ import { allows } from "./ageLimit";
 import type { CatalogArtwork } from "./artwork";
 import { hasTaste, tasteFilters, TASTE_GENRES, type Taste } from "./taste";
 import { getUserById } from "./users";
+import { groupVersions } from "./versions";
 
 /**
  * "For you": what to watch next, from what the viewer has liked, disliked and watched
@@ -110,7 +111,7 @@ export async function forYou(userId: string, ageLimit: number | null = null): Pr
   ]);
   const shelf = [
     ...folders.map((f) => ({ kind: "folder" as const, id: f._id, artwork: f.artwork })),
-    ...videos.map((v) => ({ kind: "video" as const, id: v._id, artwork: v.artwork })),
+    ...groupVersions(videos).map(([v]) => ({ kind: "video" as const, id: v._id, artwork: v.artwork })),
   ]
     // Kids mode (lib/ageLimit.ts): only what the account may see is suggested.
     .filter((t) => allows(ageLimit, t.artwork?.certificate))

@@ -501,16 +501,36 @@ class _ExploreDetailViewState extends State<ExploreDetailView> {
         children: [
           const Text('In your Campfire library', style: TextStyle(color: AppColors.live, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
-          _PrimaryButton(
-            label: d.inLibrary!.kind == 'folder' ? 'Open in Campfire' : 'Play in Campfire',
-            onTap: () {
-              final router = GoRouter.of(context);
-              Navigator.of(context).pop();
-              router.push(route);
-            },
-          ),
+          // A film in several versions: each with its own buttons.
+          for (final v in d.versions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => playVersion(context, v.id),
+                    icon: const Icon(Icons.play_arrow, size: 20),
+                    label: Text(v.label),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                  ),
+                  DownloadButton(fileId: v.id, title: titleWithVersion(d.title, v.label), style: DownloadButtonStyle.button),
+                ],
+              ),
+            ),
+          if (d.versions.isEmpty)
+            _PrimaryButton(
+              label: d.inLibrary!.kind == 'folder' ? 'Open in Campfire' : 'Play in Campfire',
+              onTap: () {
+                final router = GoRouter.of(context);
+                Navigator.of(context).pop();
+                router.push(route);
+              },
+            ),
           // A film the library has can be downloaded to watch offline.
-          if (d.inLibrary!.kind == 'video') ...[
+          if (d.versions.isEmpty && d.inLibrary!.kind == 'video') ...[
             const SizedBox(height: 10),
             DownloadButton(fileId: d.inLibrary!.id, title: d.title, style: DownloadButtonStyle.button),
           ],

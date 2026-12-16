@@ -8,6 +8,7 @@ import { settledTitles } from "./opinions";
 import { tmdbKey, tmdbRefOf } from "./tmdbRef";
 import type { CatalogArtwork } from "./artwork";
 import { allows } from "./ageLimit";
+import { filmKey, groupVersions } from "./versions";
 
 /**
  * What plays after this video: the "Up next" card the players show near the end, which counts
@@ -75,8 +76,10 @@ export async function firstEpisodeOf(seriesId: string): Promise<Episode | null> 
   return (await orderedEpisodes(seriesId))[0] ?? null;
 }
 
-/** The episode after this one, crossing into the next season when this was a season's last. */
+/** The episode after this one, crossing into the next season when this was a season's last. The
+ * files in a film's own folder are its versions and extras, not episodes: none follows another. */
 export async function nextEpisode(video: CatalogVideo): Promise<{ video: Episode; newSeason: boolean } | null> {
+  if ((await seriesOf(video))?.artwork?.tmdbType === "movie") return null;
   const siblings = await orderedEpisodes(video.parentFolderId);
   const index = siblings.findIndex((e) => e._id === video._id);
   if (index >= 0 && index + 1 < siblings.length) return { video: siblings[index + 1], newSeason: false };
@@ -146,9 +149,16 @@ export async function suggestionsFor(userId: string, video: CatalogVideo, limit 
     ...folders
       .filter((f) => f._id !== series?._id && !isSettled(f) && allows(ageLimit, f.artwork?.certificate))
       .map((f) => ({ kind: "folder" as const, id: f._id, title: f.title ?? f.driveName, artwork: f.artwork, at: f.curatedAt?.getTime?.() ?? 0 })),
-    ...films
-      .filter((f) => f._id !== video._id && !finished.has(f._id) && !isSettled(f) && allows(ageLimit, f.artwork?.certificate))
-      .map((f) => ({ kind: "video" as const, id: f._id, title: f.title ?? f.driveName, artwork: f.artwork, at: f.curatedAt?.getTime?.() ?? 0 })),
+    // A film once, however many versions of it there are, and never the one just watched in another.
+    ...groupVersions(films)
+      .filter(
+        ([f, ...more]) =>
+          ![f, ...more].some((v) => v._id === video._id || finished.has(v._id)) &&
+          (filmKey(f) === null || filmKey(f) !== filmKey(series ?? video)) &&
+          !isSettled(f) &&
+          allows(ageLimit, f.artwork?.certificate),
+      )
+      .map(([f]) => ({ kind: "video" as const, id: f._id, title: f.title ?? f.driveName, artwork: f.artwork, at: f.curatedAt?.getTime?.() ?? 0 })),
   ];
 
   const scored = candidates.map((c) => {

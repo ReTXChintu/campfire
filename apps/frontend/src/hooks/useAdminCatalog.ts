@@ -51,12 +51,33 @@ export type SubtitleSetOption = {
   tracks: { index: number; language: string | null; title: string | null }[];
 };
 
+/** One of a film's files, as viewers will see it named; `main` plays when none is picked. */
+export type AdminVersion = {
+  id: string;
+  label: string | null;
+  driveName: string;
+  status: CatalogVideo["status"];
+  durationSeconds: number | null;
+  main: boolean;
+};
+
+/** Names this version of the film ("" goes back to the file's name) or makes it the main one. */
+export function useSetVersion(fileId: string) {
+  const invalidate = useInvalidateCatalog();
+  return useMutation({
+    mutationFn: (change: { label?: string; main?: boolean }) => apiPut(`/api/admin/catalog/video/${fileId}/version`, change),
+    onSuccess: invalidate,
+  });
+}
+
 type AdminVideoDetail = {
   video: CatalogVideo;
   parentFolder: CatalogFolder | null;
   subtitleSetOptions: SubtitleSetOption[];
   /** A movie in the library root — episodes don't get artwork. */
   isTopLevel?: boolean;
+  /** Every file of this film in the library; empty when it isn't matched to one. */
+  versions?: AdminVersion[];
 };
 
 export function useAdminVideo(fileId: string) {

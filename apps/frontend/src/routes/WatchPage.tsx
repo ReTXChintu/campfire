@@ -40,6 +40,7 @@ import { PAGE_X } from "../lib/layout";
 import { webPlayers } from "../lib/players";
 import { followLeader, frameAnnounces, type FrameUpdate } from "../lib/partyFollow";
 import { isTitleId } from "../lib/play";
+import { otherVersion, titleWithVersion, versionHref } from "../lib/versions";
 import SourcePanel from "../components/SourcePanel";
 import NowPlayingInfo from "../components/NowPlayingInfo";
 
@@ -187,13 +188,20 @@ export default function WatchPage() {
   }, [selected]);
   const player = players.find((p) => p.id === selected);
   const failedHere = !partyId && selected !== null && (!player || picked.failed.includes(selected));
-  const selectPlayer = (id: string, position: number | null) =>
+  const selectPlayer = (id: string, position: number | null) => {
+    // Another version of the film is another file, with a length and a saved place of its own.
+    const version = otherVersion(sources, id, fileId ?? "");
+    if (version) {
+      navigate(versionHref(version), { replace: true });
+      return;
+    }
     setPick({
       fileId: fileId ?? null,
       failed: picked.failed.filter((f) => f !== id),
       chosen: id,
       startAt: position ?? picked.startAt,
     });
+  };
   const playerFailed = (id: string, position: number | null) =>
     setPick({
       fileId: fileId ?? null,
@@ -707,7 +715,8 @@ export default function WatchPage() {
   if (video.movedTo) return <Navigate to={`${video.movedTo}${window.location.search}`} replace />;
 
   const sourceName = sources.find((source) => source.id === selected)?.name ?? "that source";
-  const fullTitle = [video.seriesTitle, video.title].filter(Boolean).join(": ");
+  const videoTitle = titleWithVersion(video.title ?? "", video.version);
+  const fullTitle = [video.seriesTitle, videoTitle].filter(Boolean).join(": ");
   /** Playing in another site's player, where a party follows along. */
   const followable = player?.kind === "frame" || player?.kind === "embed";
   const followKey = following ? `${partyId}:${video.fileId}:${selected}` : null;
@@ -719,7 +728,7 @@ export default function WatchPage() {
   // What every one of our own players takes, whichever source it plays from.
   const playerProps = {
     fileId: video.fileId,
-    title: video.title!,
+    title: videoTitle,
     backHref: video.backHref,
     parentFolderId: video.parentFolderId,
     nextFileId: video.nextFileId,
@@ -795,7 +804,8 @@ export default function WatchPage() {
                   others={following && !canControlPlayback ? [] : sources.filter((source) => source.id !== player.id)}
                   onSelect={(id) => {
                     if (following) {
-                      movePartyTo({ source: id });
+                      const version = otherVersion(sources, id, video.fileId);
+                      movePartyTo(version ? { fileId: version, source: "drive" } : { source: id });
                       return;
                     }
                     const last = zoryvaProgressRef.current;

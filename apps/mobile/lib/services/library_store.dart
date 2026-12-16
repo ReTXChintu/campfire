@@ -4,6 +4,26 @@ import 'api_client.dart';
 import 'catalog_service.dart';
 import 'watch_events.dart';
 
+/// Every saved place the library's answer carries, by file. A film in several versions goes by the
+/// one played last, whose own `fileId` is what to carry on with (web lib/progress.ts).
+Map<String, WatchProgress> libraryProgress(LibraryResponse data) {
+  final map = {
+    for (final p in data.progress) p.fileId: p,
+    for (final entry in data.continueWatching) entry.progress.fileId: entry.progress,
+  };
+  final never = DateTime.fromMillisecondsSinceEpoch(0);
+  for (final item in data.videos) {
+    if (item is! CatalogVideoItem || item.versions.isEmpty) continue;
+    WatchProgress? last;
+    for (final v in item.versions) {
+      final p = map[v.id];
+      if (p != null && (last == null || (p.updatedAt ?? never).isAfter(last.updatedAt ?? never))) last = p;
+    }
+    if (last != null) map[item.id] = last;
+  }
+  return map;
+}
+
 /// One in-memory copy of `GET /api/library`, shared by Home, Search and Browse.
 ///
 /// Those three screens are separate navigation branches that all read the same library payload,
@@ -43,11 +63,7 @@ class LibraryStore extends ChangeNotifier {
 
   Map<String, WatchProgress> get progressByFileId {
     final data = _data;
-    if (data == null) return const {};
-    return {
-      for (final p in data.progress) p.fileId: p,
-      for (final entry in data.continueWatching) entry.progress.fileId: entry.progress,
-    };
+    return data == null ? const {} : libraryProgress(data);
   }
 
   /// Loads once; a second caller while a load is in flight (or after one succeeded) is a no-op.

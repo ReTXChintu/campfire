@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { env } from "../config/env";
+import { editionOf, withoutEdition } from "./editions";
 import { getDb } from "./mongodb";
 import { parseReferenceLink, tmdbFetch } from "./referenceLink";
 
@@ -212,7 +213,7 @@ type TmdbDetail = TmdbResult & {
   images?: { backdrops?: TmdbImage[]; posters?: TmdbImage[]; logos?: TmdbImage[] };
   credits?: { cast?: TmdbCastEntry[] };
   aggregate_credits?: { cast?: TmdbCastEntry[] };
-  release_dates?: { results?: { iso_3166_1?: string; release_dates?: { certification?: string }[] }[] };
+  release_dates?: { results?: { iso_3166_1?: string; release_dates?: { certification?: string; release_date?: string }[] }[] };
   content_ratings?: { results?: { iso_3166_1?: string; rating?: string }[] };
 };
 
@@ -366,8 +367,32 @@ async function search(kind: ArtworkKind, query: string, year: number | null): Pr
     });
     const match = found ? pickMatch(found.results ?? [], query, year) : null;
     if (match) return detailedArtwork(match, type, "auto");
+    const version = type === "movie" ? await searchVersion(query, year) : null;
+    if (version) return version;
   }
   return null;
+}
+
+/** "Weapons Extended Cut" isn't a film TMDb has: a version of one is looked up as the film. Its
+ * year may be the version's own — "Avengers Endgame Encore 2026" is the film of 2019, back in
+ * cinemas — so one TMDb has the film coming out in again will do. */
+async function searchVersion(query: string, year: number | null): Promise<CatalogArtwork | null> {
+  const film = withoutEdition(query);
+  if (film === query) return null;
+  const found = await tmdbFetch<{ results: TmdbResult[] }>("/search/movie", { query: film, include_adult: "false" });
+  const results = found?.results ?? [];
+  const match = pickMatch(results, film, year);
+  if (match) return detailedArtwork(match, "movie", "auto");
+  if (year === null) return null;
+  const named = results.filter((r) => [r.title, r.original_title].some((n) => n && normaliseTitle(n) === normaliseTitle(film)));
+  const released: TmdbDetail[] = [];
+  for (const candidate of named.slice(0, 3)) {
+    const detail = await fetchDetail("movie", candidate.id);
+    const dates = detail?.release_dates?.results?.flatMap((r) => r.release_dates ?? []) ?? [];
+    if (detail && dates.some((d) => d.release_date?.startsWith(String(year)))) released.push({ ...candidate, ...detail });
+  }
+  // Two films of the same name out again the same year: nothing says which.
+  return released.length === 1 ? toArtwork(released[0], "movie", "auto") : null;
 }
 
 /** Resolves a pasted IMDb or TMDb link to artwork, or null when TMDb doesn't know it. */
@@ -398,7 +423,10 @@ function searchFor(doc: ArtworkDoc): { query: string; year: number | null; key: 
   const fromDrive = parseReleaseName(doc.driveName);
   const query = fromTitle?.query || fromDrive.query;
   const year = fromTitle?.year ?? fromDrive.year;
-  return { query, year, key: `${query}|${year ?? ""}` };
+  // The version in a name is looked past (searchVersion); the key says so, so one tried before
+  // that was possible is tried again.
+  const version = withoutEdition(query) === query ? "" : "|version";
+  return { query, year, key: `${query}|${year ?? ""}${version}` };
 }
 
 export type ArtworkErrorCode = "no-key" | "bad-link" | "not-found" | "missing";
@@ -431,8 +459,18 @@ async function save(
  * cleanedTitle. */
 function titleUpdate(doc: ArtworkDoc, artwork: CatalogArtwork): { title?: string } {
   if (doc.titleOverridden) return {};
-  const title = cleanedTitle(doc.title, artwork);
+  const title = cleanedTitle(doc.title, artwork) ?? versionsTitle(doc, artwork);
   return title ? { title } : {};
+}
+
+/** The film's own title for a file named after a version of it: "Weapons Extended Cut" is called
+ * "Weapons", its version said beside it (lib/versions.ts) — as long as the file's name still says
+ * which one it is. */
+function versionsTitle(doc: ArtworkDoc, artwork: CatalogArtwork): string | null {
+  if (artwork.tmdbType !== "movie" || doc.titleOverridden !== false || !doc.title) return null;
+  if (!editionOf(doc.driveName, artwork.title)) return null;
+  const film = withoutEdition(parseReleaseName(doc.title).query);
+  return normaliseTitle(film) === normaliseTitle(artwork.title) && doc.title !== artwork.title ? artwork.title : null;
 }
 
 /** Admin pasted a link: resolve it and make it this title's artwork. */

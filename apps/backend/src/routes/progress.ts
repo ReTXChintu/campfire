@@ -3,6 +3,7 @@ import { deleteViewerProgress, getProgress, upsertProgress, type SubtitleSource 
 import { getCatalogVideo } from "../lib/catalogVideos";
 import { rawDetail } from "../lib/explore";
 import { findByTmdb, parseTitleId, titleId, tmdbRefOf } from "../lib/tmdbRef";
+import { filmVersions } from "../lib/versions";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -89,7 +90,8 @@ router.post("/", requireAuth, async (req, res) => {
 });
 
 /** "Remove from Continue watching": forgets where the viewer got to in a video. A title played
- * from a source and the library's own file of it are the same thing to the viewer, so both go. */
+ * from a source and the library's own files of it (every version) are the same thing to the viewer, so
+ * they all go. */
 router.delete("/:fileId", requireAuth, async (req, res, next) => {
   try {
     const fileId = req.params.fileId;
@@ -98,14 +100,13 @@ router.delete("/:fileId", requireAuth, async (req, res, next) => {
       return;
     }
     const ids = new Set([fileId]);
-    const ref = parseTitleId(fileId);
+    const video = parseTitleId(fileId) ? null : await getCatalogVideo(fileId);
+    const ref = video ? tmdbRefOf(video) : parseTitleId(fileId);
     if (ref) {
+      ids.add(titleId(ref));
       const own = await findByTmdb(ref);
       if (own?.kind === "video") ids.add(own.id);
-    } else {
-      const video = await getCatalogVideo(fileId);
-      const itsRef = video ? tmdbRefOf(video) : null;
-      if (itsRef) ids.add(titleId(itsRef));
+      if (ref.type === "movie") for (const version of await filmVersions(ref.id)) ids.add(version._id);
     }
     const removed = await deleteViewerProgress(req.authUser!.userId, [...ids]);
     res.json({ removed });
