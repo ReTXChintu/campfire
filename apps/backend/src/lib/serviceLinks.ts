@@ -85,15 +85,19 @@ function lookUp(type: "movie" | "tv", tmdbId: string, url: string): Promise<Reco
   if (running) return running;
   const started = ask(type, tmdbId, url)
     .then((links) => {
-      // Kept for everyone after; the viewer who asked doesn't wait for the write.
+      // Kept for everyone after; the viewer who asked doesn't wait for the write. Until it's there,
+      // anyone else opening the title shares this answer instead of asking again.
       collection()
         .then((col) => col.updateOne({ _id: key }, { $set: { links, at: new Date() } }, { upsert: true }))
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => asking.delete(key));
       return links;
     })
     // Not answering isn't "knows nothing": nothing is stored, and the next viewer asks again.
-    .catch(() => null)
-    .finally(() => asking.delete(key));
+    .catch(() => {
+      asking.delete(key);
+      return null;
+    });
   asking.set(key, started);
   return started;
 }
