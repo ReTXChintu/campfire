@@ -381,11 +381,15 @@ class TmdbSearchResponse {
   final bool available;
   final List<TmdbSearchResult> results;
 
-  const TmdbSearchResponse({required this.available, this.results = const []});
+  /// What was searched for instead of a misspelling; null when it's as typed.
+  final String? correctedTo;
+
+  const TmdbSearchResponse({required this.available, this.results = const [], this.correctedTo});
 
   factory TmdbSearchResponse.fromJson(Map<String, dynamic> json) => TmdbSearchResponse(
     // Absent means an older backend that predates search answered somehow — treat as off.
     available: json['available'] as bool? ?? false,
+    correctedTo: json['correctedTo'] as String?,
     results: (json['results'] as List? ?? const [])
         .map((e) => TmdbSearchResult.fromJson(e as Map<String, dynamic>))
         .where((r) => r.title.isNotEmpty)

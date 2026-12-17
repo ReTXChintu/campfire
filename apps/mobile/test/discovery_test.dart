@@ -64,6 +64,21 @@ void main() {
       expect(matchItem(_unmatched, 'drama'), isNull);
     });
 
+    test('a wrong letter is let through only when asked', () {
+      bool finds(CatalogListItem item, String q) => matchItem(item, q, forgiving: true) != null;
+      expect(matchItem(_weapons, 'weapns'), isNull);
+      expect(finds(_weapons, 'weapns'), isTrue);
+      expect(finds(_weapons, 'waepons'), isTrue);
+      expect(finds(_hotd, 'huose dragn'), isTrue);
+      // Still being typed.
+      expect(finds(_hotd, 'dargo'), isTrue);
+      expect(matchItem(_hotd, 'mat smiht', forgiving: true), isA<CastMatch>());
+      // Too short to tell, the wrong first letter, or just another word.
+      expect(finds(_gargi, 'grg'), isFalse);
+      expect(finds(_gargi, 'bargi'), isFalse);
+      expect(finds(_weapons, 'wednesday'), isFalse);
+    });
+
     test('a title match shows no reason line', () => expect(reasonLabel(matchItem(_hotd, 'house')), isNull));
   });
 

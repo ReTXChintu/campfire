@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'catalog.dart';
 
 // Mirrors apps/frontend/src/lib/discovery.ts: one place for how the library is searched, grouped
@@ -43,23 +45,54 @@ String _fold(String value) {
   return out.toString();
 }
 
+/// How many letters apart two words are (added, dropped, changed or swapped).
+int _distance(String a, String b) {
+  final d = [for (var i = 0; i <= a.length; i++) List<int>.filled(b.length + 1, 0)..[0] = i];
+  for (var j = 1; j <= b.length; j++) {
+    d[0][j] = j;
+  }
+  for (var i = 1; i <= a.length; i++) {
+    for (var j = 1; j <= b.length; j++) {
+      d[i][j] = min(min(d[i - 1][j], d[i][j - 1]) + 1, d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+final _notInWords = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+/// Whether a word typed is a misspelling of one in [text], or of its start: one letter out in a
+/// short word, two in a long one, and never the first. Under four letters there's no telling.
+bool _misspells(String typed, String text) {
+  if (typed.length < 4) return false;
+  final max = typed.length < 8 ? 1 : 2;
+  return text.split(_notInWords).any((word) =>
+      word.isNotEmpty &&
+      word[0] == typed[0] &&
+      (_distance(typed, word) <= max ||
+          (word.length > typed.length && _distance(typed, word.substring(0, typed.length)) <= max)));
+}
+
 /// Whether an item matches what was typed, and on what. Every word has to appear somewhere — in
 /// the title, a genre or an actor's name — so "smith dragon" finds House of the Dragon through two
 /// different fields. A title match wins; otherwise a person, the more surprising thing to show.
-MatchReason? matchItem(CatalogListItem item, String query) {
+/// [forgiving] lets a word be misspelled: for when nothing has them all as typed.
+MatchReason? matchItem(CatalogListItem item, String query, {bool forgiving = false}) {
+  bool has(String text, String word) => text.contains(word) || (forgiving && _misspells(word, text));
   final words = _fold(query).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) return const TitleMatch();
 
   final title = _fold(item.name);
   final haystack = [title, ...item.genres.map(_fold), ...item.castNames.map(_fold)].join(' \u0000 ');
-  if (!words.every(haystack.contains)) return null;
+  if (!words.every((w) => has(haystack, w))) return null;
 
-  if (words.every(title.contains)) return const TitleMatch();
+  if (words.every((w) => has(title, w))) return const TitleMatch();
   for (final name in item.castNames) {
-    if (words.any(_fold(name).contains)) return CastMatch(name);
+    if (words.any((w) => has(_fold(name), w))) return CastMatch(name);
   }
   for (final genre in item.genres) {
-    if (words.any(_fold(genre).contains)) return GenreMatch(genre);
+    if (words.any((w) => has(_fold(genre), w))) return GenreMatch(genre);
   }
   return const TitleMatch();
 }

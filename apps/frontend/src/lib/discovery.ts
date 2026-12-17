@@ -15,12 +15,53 @@ const fold = (value: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
+/** How many letters apart two words are (added, dropped, changed or swapped). */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** Whether a word typed is a misspelling of one in `text`, or of its start: one letter out in a short
+ * word, two in a long one, and never the first. Under four letters there's no telling. */
+function misspells(typed: string, text: string): boolean {
+  if (typed.length < 4) return false;
+  const max = typed.length < 8 ? 1 : 2;
+  return text
+    .split(/[^\p{L}\p{N}]+/u)
+    .some((word) => word[0] === typed[0] && (distance(typed, word) <= max || distance(typed, word.slice(0, typed.length)) <= max));
+}
+
+/** What a search finds among `items`: what has every word as typed, else (`forgive`) what has
+ * something close to each. */
+export function searchItems<T extends CatalogListItem>(
+  items: T[],
+  query: string,
+  forgive = true,
+): { item: T; reason: MatchReason }[] {
+  const find = (forgiving: boolean) =>
+    items.flatMap((item) => {
+      const reason = matchItem(item, query, forgiving);
+      return reason ? [{ item, reason }] : [];
+    });
+  const exact = find(false);
+  return exact.length > 0 || !forgive ? exact : find(true);
+}
+
 /**
  * Whether an item matches what was typed, and on what. Every word has to appear somewhere — in the
  * title, a genre or an actor's name — so "smith dragon" finds House of the Dragon through two
  * different fields. The title wins when it matches at all, then a genre, then a person.
+ * `forgiving` lets a word be misspelled; searchItems says when.
  */
-export function matchItem(item: CatalogListItem, query: string): MatchReason | null {
+export function matchItem(item: CatalogListItem, query: string, forgiving = false): MatchReason | null {
+  const has = (text: string, word: string) => text.includes(word) || (forgiving && misspells(word, text));
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return { kind: "title" };
 
@@ -28,11 +69,11 @@ export function matchItem(item: CatalogListItem, query: string): MatchReason | n
   const genres = item.genres ?? [];
   const cast = item.castNames ?? [];
   const haystack = [title, ...genres.map(fold), ...cast.map(fold)].join(" \u0000 ");
-  if (!words.every((word) => haystack.includes(word))) return null;
+  if (!words.every((word) => has(haystack, word))) return null;
 
-  if (words.every((word) => title.includes(word))) return { kind: "title" };
-  const genre = genres.find((g) => words.some((word) => fold(g).includes(word)));
-  const person = cast.find((name) => words.some((word) => fold(name).includes(word)));
+  if (words.every((word) => has(title, word))) return { kind: "title" };
+  const genre = genres.find((g) => words.some((word) => has(fold(g), word)));
+  const person = cast.find((name) => words.some((word) => has(fold(name), word)));
   // Name the field that did the matching that the title didn't — a person is the more surprising
   // and so the more useful thing to show.
   if (person) return { kind: "cast", value: person };

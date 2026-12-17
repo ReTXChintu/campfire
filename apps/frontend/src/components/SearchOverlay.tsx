@@ -9,7 +9,7 @@ import Poster from "./Poster";
 import RequestModal from "./requests/RequestModal";
 import { CardSkeletonRail, ErrorCard } from "./ui/States";
 import { formatLabel, playsInBrowser } from "../lib/mediaFormat";
-import { matchItem, reasonLabel, sortItems, type MatchReason } from "../lib/discovery";
+import { reasonLabel, searchItems, sortItems, type MatchReason } from "../lib/discovery";
 import { forgetSearches, recentSearches, rememberSearch } from "../lib/browse";
 import SearchStart from "./SearchStart";
 
@@ -17,16 +17,13 @@ import SearchStart from "./SearchStart";
  * Search over the library and all of TMDb. The library part filters `GET /api/library`'s own folders
  * and videos client-side, so it's instant; it matches titles, genres and lead actors
  * (lib/discovery.ts), and says which when it isn't the title. TMDb's titles follow a moment later,
- * without the ones the library has already shown.
+ * without the ones the library has already shown. A misspelled search is put right by the server for
+ * TMDb's (`correctedTo`); the library's own allows for a wrong letter once TMDb hasn't got it as typed.
  */
 type Result = { item: CatalogListItem; reason: MatchReason };
 
-function search(items: CatalogListItem[], query: string): Result[] {
-  const found: Result[] = [];
-  for (const item of items) {
-    const reason = matchItem(item, query);
-    if (reason) found.push({ item, reason });
-  }
+function search(items: CatalogListItem[], query: string, forgive: boolean): Result[] {
+  const found: Result[] = searchItems(items, query, forgive);
   // A title match is what was most likely meant, so those lead; within each group, best rated.
   const byTitle = sortItems(found.filter((r) => r.reason.kind === "title").map((r) => r.item), "rating");
   const byOther = sortItems(found.filter((r) => r.reason.kind !== "title").map((r) => r.item), "rating");
@@ -140,10 +137,6 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
   }, [open]);
 
   const needle = query.trim();
-  const { series, films } = useMemo(() => {
-    if (!data || needle.length === 0) return { series: [], films: [] };
-    return { series: search(data.folders, needle), films: search(data.videos, needle) };
-  }, [data, needle]);
 
   // TMDb is asked once the typing pauses.
   const [asked, setAsked] = useState("");
@@ -152,6 +145,16 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
     return () => window.clearTimeout(timer);
   }, [needle]);
   const tmdb = useTmdbSearch(asked, open && asked.length >= 2);
+  const searching = asked !== needle || tmdb.isFetching;
+  const correctedTo = searching ? null : (tmdb.data?.correctedTo ?? null);
+  // TMDb has it as typed, so it's spelled right: something like it in the library isn't it.
+  const forgive = !searching && (correctedTo !== null || !tmdb.data?.results.length);
+  const { series, films } = useMemo(() => {
+    if (!data || needle.length === 0) return { series: [], films: [] };
+    const exact = { series: search(data.folders, needle, false), films: search(data.videos, needle, false) };
+    if (!forgive || exact.series.length + exact.films.length > 0) return exact;
+    return { series: search(data.folders, needle, true), films: search(data.videos, needle, true) };
+  }, [data, needle, forgive]);
 
   if (!open) return null;
 
@@ -165,7 +168,6 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
   // What the library's own results already show.
   const shown = new Set([...series, ...films].map(({ item }) => `${item.tmdb?.type}:${item.tmdb?.id}`));
   const elsewhere = (tmdb.data?.results ?? []).filter((r) => !shown.has(`${r.tmdbType}:${r.tmdbId}`));
-  const searching = asked !== needle || tmdb.isFetching;
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Search films and series">
@@ -256,6 +258,11 @@ export default function SearchOverlay({ open, onClose }: { open: boolean; onClos
             </div>
           ) : (
             <div className="grid gap-6 lg:grid-cols-2">
+              {correctedTo && elsewhere.length > 0 && (
+                <p role="status" className="text-sm text-text-secondary lg:col-span-2">
+                  Showing results for <strong className="text-white">&ldquo;{correctedTo}&rdquo;</strong>
+                </p>
+              )}
               {series.length > 0 && (
                 <section>
                   <h2 className="mb-2 font-display text-sm tracking-[0.16em] text-text-tertiary uppercase">

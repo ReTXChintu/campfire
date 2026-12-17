@@ -14,6 +14,7 @@
 // touched.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,10 +88,26 @@ const multi = {
     { media_type: "movie", id: 9006, title: "Smoke Requested Film", release_date: "1999-03-31" },
     ...Array.from({ length: 6 }, (_, i) => ({ media_type: "movie", id: 9100 + i, title: `Smoke Filler ${i + 1}` })),
   ],
+  // Misspelled searches (lib/titleIndex.ts): nothing for these as typed, or only some other title.
+  interstellar: [{ media_type: "movie", id: 9200, title: "Interstellar", release_date: "2014-11-05", popularity: 70 }],
+  interstelar: [{ media_type: "movie", id: 9201, title: "Interstelar", release_date: "2014-01-01", popularity: 0.4 }],
+  "breaking bad": [{ media_type: "tv", id: 9202, name: "Breaking Bad", first_air_date: "2008-01-20", popularity: 139 }],
+  "the gargi": [{ media_type: "movie", id: 9203, title: "The Gargi", release_date: "2022-01-01", popularity: 40 }],
 };
+// TMDb's daily list of everything it has. "Smoke Nobody Knows" is too little known to be kept.
+const exportsOf = {
+  movie_ids: [{ original_title: "Interstellar", popularity: 70.4 }, { original_title: "Gargi", popularity: 41 }, { original_title: "Smoke Nobody Knows", popularity: 0.6 }],
+  tv_series_ids: [{ original_name: "Breaking Bad", popularity: 139.4 }, { original_name: "Breaking", popularity: 8 }],
+};
+let exportHits = 0;
 let multiHits = 0;
 const mock = createServer((req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${MOCK_PORT}`);
+  const list = url.pathname.match(/^\/exports\/(movie_ids|tv_series_ids)_\d\d_\d\d_\d{4}\.json\.gz$/);
+  if (list) {
+    exportHits++;
+    return res.writeHead(200).end(gzipSync(exportsOf[list[1]].map((t, id) => JSON.stringify({ adult: false, id, ...t })).join("\n")));
+  }
   if (url.searchParams.get("api_key") !== "smoke-key") return res.writeHead(401).end("{}");
   const json = (body, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   if (url.pathname === "/3/search/multi") {
@@ -173,6 +190,7 @@ const keyed = startBackend(PORT, {
   RATE_LIMITS: "off",
   TMDB_API_KEY: "smoke-key",
   TMDB_API_BASE: `http://127.0.0.1:${MOCK_PORT}/3`,
+  TMDB_EXPORTS_URL: `http://127.0.0.1:${MOCK_PORT}/exports`,
   TMDB_IMAGE_BASE: `http://127.0.0.1:${MOCK_PORT}/t/p`,
 });
 // The .env sets a real TMDB_API_KEY, and an empty variable can't be relied on to reach a child
@@ -290,6 +308,20 @@ try {
   check("…and the requester is told it's already theirs", imdbAsked?.existingRequest?.iWantIt === true);
   const picked = find(results, "movie", "9003");
   check("a title nobody asked for has no existing request", picked && picked.existingRequest === null && picked.inLibrary === null, JSON.stringify(picked));
+
+  // Misspelled: searched again as what was meant. The first search of all had the titles read.
+  const fixed = async (q) => {
+    const { json } = await search(q, viewerToken);
+    return `${json?.correctedTo ?? "-"}: ${(json?.results ?? []).map((r) => r.title).join(", ")}`;
+  };
+  for (let i = 0; i < 40 && (await fixed("intersteller")).startsWith("-"); i++) await sleep(250);
+  check("a misspelled title is found, and what was searched for said", (await fixed("intersteller")) === "Interstellar: Interstellar", await fixed("intersteller"));
+  check("in two words, one of them two letters long", (await fixed("braking bd")) === "Breaking Bad: Breaking Bad", await fixed("braking bd"));
+  check("a misspelling that's some unknown title's name gives both", (await fixed("interstelar")) === "Interstellar: Interstellar, Interstelar", await fixed("interstelar"));
+  check("a well-known title's search is left alone", (await fixed("the gargi")) === "-: The Gargi", await fixed("the gargi"));
+  check("so is one spelled right, and gibberish", (await fixed("interstellar")) === "-: Interstellar" && (await fixed("qwxzkjv")) === "-: ", await fixed("qwxzkjv"));
+  check("a full page of results isn't second-guessed", smoke.json?.correctedTo === null);
+  check("the titles are read once", exportHits === 2, `${exportHits}`);
 
   // A third account does the picking, so the viewer's own list stays what the checks below expect.
   const searcherEmail = `smoke-searcher-${Date.now()}@example.test`;

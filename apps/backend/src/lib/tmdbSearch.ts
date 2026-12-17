@@ -3,6 +3,7 @@ import type { CatalogVideo } from "./catalogVideos";
 import { getDb } from "./mongodb";
 import { findOpenRequestsByTmdbIds, type MediaRequest, type MediaRequestStatus } from "./mediaRequests";
 import { parseReferenceLink, tmdbFetch } from "./referenceLink";
+import { correctSearch, warmTitleIndex } from "./titleIndex";
 import { groupVersions } from "./versions";
 
 /** The request form's title search: the requester types a name, picks the right TMDb result, and
@@ -44,6 +45,7 @@ type TmdbMultiResult = {
   first_air_date?: string;
   poster_path?: string | null;
   overview?: string | null;
+  popularity?: number;
 };
 
 export function isTmdbSearchAvailable(): boolean {
@@ -126,23 +128,56 @@ export async function requestMatches(ids: string[], viewerId: string) {
   return found;
 }
 
-/** Null when TMDb couldn't be reached (or refused the key) — distinct from an empty list, which
- * means it answered and found nothing. */
-export async function searchTmdbTitles(rawQuery: string, viewerId: string): Promise<TmdbSearchResult[] | null> {
-  const query = rawQuery.trim().slice(0, MAX_QUERY_LENGTH);
-  if (query.length < MIN_QUERY_LENGTH) return [];
+type TmdbTitleResult = TmdbMultiResult & { media_type: "movie" | "tv" };
 
+/** `/search/multi` also returns people (and the odd collection); only films and series can be
+ * requested. Null when TMDb isn't answering. */
+async function searchMulti(query: string): Promise<TmdbTitleResult[] | null> {
   const found = await tmdbFetch<{ results?: TmdbMultiResult[] }>("/search/multi", {
     query,
     include_adult: "false",
     page: "1",
   });
-  if (!found) return null;
+  return found && (found.results ?? []).filter((r): r is TmdbTitleResult => r.media_type === "movie" || r.media_type === "tv");
+}
 
-  // `/search/multi` also returns people (and the odd collection); only films and series can be
-  // requested.
-  const titles = (found.results ?? [])
-    .filter((r): r is TmdbMultiResult & { media_type: "movie" | "tv" } => r.media_type === "movie" || r.media_type === "tv")
+/** Fewer results than this, and none of them anywhere near as well known as what may have been
+ * meant, is a misspelling that happens to be some other title's name ("interstelar"). */
+const FEW_RESULTS = 5;
+const FAR_BETTER_KNOWN = 5;
+
+/** What TMDb has for a search, put right when it was misspelled (lib/titleIndex.ts): `correctedTo`
+ * is then what was searched for instead. */
+async function searchForgiving(query: string): Promise<{ found: TmdbTitleResult[]; correctedTo: string | null } | null> {
+  void warmTitleIndex();
+  const found = await searchMulti(query);
+  if (!found) return null;
+  const asTyped = { found, correctedTo: null };
+  if (found.length >= FEW_RESULTS) return asTyped;
+  const meant = await correctSearch(query);
+  if (!meant) return asTyped;
+  const known = Math.max(0, ...found.map((r) => r.popularity ?? 0));
+  if (found.length > 0 && known * FAR_BETTER_KNOWN >= meant.popularity) return asTyped;
+  const instead = await searchMulti(meant.query);
+  if (!instead?.length) return asTyped;
+  const key = (r: TmdbTitleResult) => `${r.media_type}:${r.id}`;
+  const has = new Set(instead.map(key));
+  return { found: [...instead, ...found.filter((r) => !has.has(key(r)))], correctedTo: meant.query };
+}
+
+/** Null when TMDb couldn't be reached (or refused the key) — distinct from an empty list, which
+ * means it answered and found nothing. */
+export async function searchTmdbTitles(
+  rawQuery: string,
+  viewerId: string,
+): Promise<{ results: TmdbSearchResult[]; correctedTo: string | null } | null> {
+  const query = rawQuery.trim().slice(0, MAX_QUERY_LENGTH);
+  if (query.length < MIN_QUERY_LENGTH) return { results: [], correctedTo: null };
+
+  const answer = await searchForgiving(query);
+  if (!answer) return null;
+
+  const titles = answer.found
     .slice(0, MAX_RESULTS)
     .map((r) => {
       const date = r.release_date || r.first_air_date || "";
@@ -166,8 +201,9 @@ export async function searchTmdbTitles(rawQuery: string, viewerId: string): Prom
     ),
   ]);
 
-  return titles.map((t) => {
+  const results = titles.map((t) => {
     const key = keyOf(t.tmdbType, t.tmdbId);
     return { ...t, inLibrary: inLibrary.get(key) ?? null, existingRequest: existing.get(key) ?? null };
   });
+  return { results, correctedTo: answer.correctedTo };
 }

@@ -117,6 +117,11 @@ export const env = {
   get tmdbApiBase() {
     return process.env.TMDB_API_BASE || "https://api.themoviedb.org/3";
   },
+  /** Where TMDb puts its daily list of every title (lib/titleIndex.ts). None with a stand-in TMDb,
+   * unless it's given one too. */
+  get tmdbExportsUrl(): string | null {
+    return process.env.TMDB_EXPORTS_URL || (process.env.TMDB_API_BASE ? null : "https://files.tmdb.org/p/exports");
+  },
   get tmdbImageBase() {
     return process.env.TMDB_IMAGE_BASE || "https://image.tmdb.org/t/p";
   },

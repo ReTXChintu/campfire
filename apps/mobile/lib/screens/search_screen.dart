@@ -58,6 +58,9 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _tmdbLoading = false;
   bool _tmdbFailed = false;
 
+  /// What the server searched TMDb for instead of a misspelling.
+  String? _correctedTo;
+
   /// The first page of Home's feed, for the top ten and trending before anything is typed.
   FeedPage? _feed;
 
@@ -119,6 +122,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (query.length < 2) {
       setState(() {
         _tmdbQuery = '';
+        _correctedTo = null;
         _tmdbResults = const [];
         _tmdbLoading = false;
         _tmdbFailed = false;
@@ -138,6 +142,7 @@ class _SearchScreenState extends State<SearchScreen> {
       setState(() {
         // Without a TMDb key on the server there's nothing to show; the library part stands alone.
         _tmdbResults = answer.available ? answer.results : const [];
+        _correctedTo = answer.available ? answer.correctedTo : null;
         _tmdbFailed = false;
         _tmdbLoading = false;
       });
@@ -145,6 +150,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted || _controller.text.trim() != query) return;
       setState(() {
         _tmdbResults = const [];
+        _correctedTo = null;
         _tmdbFailed = true;
         _tmdbLoading = false;
       });
@@ -181,6 +187,7 @@ class _SearchScreenState extends State<SearchScreen> {
     // Title, genre or a lead actor (models/discovery.dart), plus — for a title TMDb doesn't know —
     // the cleaned filename and its parsed year, so "gravel sky" still finds
     // "Gravel.Sky.2020.1080p.mkv" and "2020" still finds it by year.
+    final all = items;
     items = items.where((item) {
       if (matchItem(item, query) != null) return true;
       final video = item is CatalogVideoItem ? item : null;
@@ -188,6 +195,11 @@ class _SearchScreenState extends State<SearchScreen> {
       final haystack = '${item.name} ${meta.title} ${meta.line}'.toLowerCase();
       return query.split(RegExp(r'\s+')).every(haystack.contains);
     }).toList();
+    // Nothing as typed: allow for a wrong letter, unless TMDb has it as typed, which means it's
+    // spelled right and something like it here isn't it.
+    if (items.isEmpty && !_tmdbLoading && (_tmdbResults.isEmpty || _correctedTo != null)) {
+      items = [for (final item in all) if (matchItem(item, query, forgiving: true) != null) item];
+    }
 
     // Prefix matches first — with a short library, relevance is mostly "does it start with it".
     items.sort((a, b) {
@@ -344,6 +356,22 @@ class _SearchScreenState extends State<SearchScreen> {
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 24),
       children: [
+        if (_correctedTo != null && !asking && tmdb.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text.rich(
+              TextSpan(
+                text: 'Showing results for ',
+                children: [
+                  TextSpan(
+                    text: '“$_correctedTo”',
+                    style: const TextStyle(color: AppColors.foreground, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
+            ),
+          ),
         for (final item in results)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
@@ -351,7 +379,7 @@ class _SearchScreenState extends State<SearchScreen> {
               item: item,
               progress: store.progressByFileId[item.id],
               // "With Matt Smith" — why an actor's name found this, which otherwise looks like a bug.
-              reason: reasonLabel(matchItem(item, query)),
+              reason: reasonLabel(matchItem(item, query) ?? matchItem(item, query, forgiving: true)),
             ),
           ),
         if (tmdb.isNotEmpty || asking || (_tmdbFailed && query.length >= 2)) ...[

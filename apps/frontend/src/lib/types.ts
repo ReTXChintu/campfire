@@ -556,7 +556,12 @@ export type TmdbSearchResult = {
 };
 
 /** `available: false` means the server has no TMDb key: hide search, show the link/image form. */
-export type TmdbSearchResponse = { available: boolean; results: TmdbSearchResult[] };
+export type TmdbSearchResponse = {
+  available: boolean;
+  results: TmdbSearchResult[];
+  /** What was searched for instead of a misspelling; null (or absent) when it's as typed. */
+  correctedTo?: string | null;
+};
 
 /** What a viewer picked as their taste (backend lib/taste.ts). Genre and language ids are Home's
  * section ids (lib/browse.ts), plus "english"; services are TMDb's provider ids. */

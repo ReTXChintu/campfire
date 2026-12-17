@@ -8,7 +8,7 @@ import { CardSkeletonGrid, EmptyState, ErrorCard } from "../components/ui/States
 import { playsInBrowser } from "../lib/mediaFormat";
 import { PAGE_X } from "../lib/layout";
 import { libraryProgressMap } from "../lib/progress";
-import { allGenres, matchItem, sortItems, type SortKey } from "../lib/discovery";
+import { allGenres, searchItems, sortItems, type SortKey } from "../lib/discovery";
 
 type Kind = "all" | "series" | "movies";
 
@@ -108,9 +108,9 @@ export default function BrowsePage() {
   const genres = useMemo(() => allGenres(source), [source]);
 
   const items = useMemo(() => {
-    const filtered = source.filter((item) => {
-      // Title, genre or an actor's name — the same matching search uses (lib/discovery.ts).
-      if (query.trim() && !matchItem(item, query)) return false;
+    // Title, genre or an actor's name — the same matching search uses (lib/discovery.ts).
+    const named = query.trim() ? searchItems(source, query).map((r) => r.item) : source;
+    const filtered = named.filter((item) => {
       if (genre && !(item.genres ?? []).includes(genre)) return false;
       const progress = item.kind === "video" ? progressByFileId.get(item.id) : undefined;
       if (filter === "in-progress") {

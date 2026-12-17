@@ -96,14 +96,15 @@ router.get("/tmdb-search", requireAuth, async (req, res) => {
     res.json({ available: true, results: [] });
     return;
   }
-  const results = await searchTmdbTitles(q, req.authUser!.userId);
-  if (!results) {
+  const answer = await searchTmdbTitles(q, req.authUser!.userId);
+  if (!answer) {
     // Not an empty list: "TMDb found nothing" and "TMDb didn't answer" deserve different words,
     // and the fallback (paste a link or add an image) works either way.
     res.status(502).json({ error: "Search isn't answering right now — paste a link or add an image instead" });
     return;
   }
-  res.json({ available: true, results });
+  // `correctedTo`: the search as it was put right, when it was misspelled; null when it's as typed.
+  res.json({ available: true, ...answer });
 });
 
 /** Validates a pasted link and, when TMDB_API_KEY is set, hands back the preview card's contents
