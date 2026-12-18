@@ -203,14 +203,23 @@ export async function genreNames(): Promise<Map<number, string>> {
   return new Map([...(movie?.genres ?? []), ...(tv?.genres ?? [])].map((g) => [g.id, g.name]));
 }
 
+/** TMDb's list of the services in India, for their logos. */
+function indianServices() {
+  return tmdbCached<{ results?: TmdbOffer[] }>("/watch/providers/movie", { watch_region: EXPLORE_REGION }, STATIC_TTL_MS);
+}
+
 export async function exploreServices(): Promise<ExploreService[]> {
-  const list = await tmdbCached<{ results?: TmdbOffer[] }>(
-    "/watch/providers/movie",
-    { watch_region: EXPLORE_REGION },
-    STATIC_TTL_MS,
-  );
+  const list = await indianServices();
   const logos = new Map((list?.results ?? []).map((p) => [p.provider_id, p.logo_path]));
   return EXPLORE_SERVICES.map((s) => ({ id: s.id, name: s.name, logoUrl: image("w92", logos.get(s.id)) }));
+}
+
+const CRUNCHYROLL = 283;
+
+/** Crunchyroll as TMDb would list it, for a series TMDb hasn't got there (see exploreDetail). */
+async function crunchyrollOffer(): Promise<TmdbOffer> {
+  const listed = (await indianServices())?.results?.find((p) => p.provider_id === CRUNCHYROLL);
+  return { provider_id: CRUNCHYROLL, provider_name: "Crunchyroll", logo_path: listed?.logo_path ?? null };
 }
 
 // ---- Rows -----------------------------------------------------------------------------------------
@@ -677,10 +686,17 @@ export async function exploreDetail(
       return base === o.provider_name || !everyName.includes(base);
     });
   const included = [...(real(region?.flatrate) ?? []), ...(real([...(region?.free ?? []), ...(region?.ads ?? [])]) ?? [])];
+  // TMDb's where-to-watch (JustWatch's) misses much of Crunchyroll's anime in India: Black Clover
+  // has no Indian offers at all there. A series with a Crunchyroll id on Wikidata is one Crunchyroll
+  // carries, so for anime it's asked even when TMDb names no service, and counts as streaming there.
+  const askCrunchyroll = type === "tv" && isAnimeDetail(raw) && !included.some((o) => o.provider_id === CRUNCHYROLL);
+  const asked = included.map((o) => o.provider_id);
   // The title's own page on the services it's included with; renting or buying keeps the search.
-  const exact = await serviceLinks(type, tmdbId, included.map((o) => o.provider_id));
+  const exact = await serviceLinks(type, tmdbId, askCrunchyroll ? [...asked, CRUNCHYROLL] : asked);
+  const flatrate = real(region?.flatrate) ?? [];
+  if (askCrunchyroll && exact.has(CRUNCHYROLL)) flatrate.push(await crunchyrollOffer());
   const none: ServiceLinks = new Map();
-  const stream = dedupe(offers(real(region?.flatrate), title, watchLink, fallback, exact), seen);
+  const stream = dedupe(offers(flatrate, title, watchLink, fallback, exact), seen);
   const free = dedupe(offers(real([...(region?.free ?? []), ...(region?.ads ?? [])]), title, watchLink, fallback, exact), seen);
   const rentBuy = dedupe(offers(real([...(region?.rent ?? []), ...(region?.buy ?? [])]), title, watchLink, fallback, none), seen);
   const yours = [...stream, ...free].filter((o) => services.includes(o.id));

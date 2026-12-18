@@ -37,7 +37,7 @@ function check(name, condition, detail) {
 
 // --- TMDb, Bunny and Cloudflare -------------------------------------------------------------------
 const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
-const ANIME = { "movie/129": "Anime Film", "tv/1429": "Anime Show" };
+const ANIME = { "movie/129": "Anime Film", "tv/1429": "Anime Show", "tv/1431": "Unlisted Anime" };
 const FILMS = { 603: "The Matrix", 700: "Nowhere Film", 701: "Draft Film", 702: "Late Film", 703: "Slow Film", 800: "Library Film", 900: "Cut Film", 901: "Folder Film", 13: "Thirteen" };
 const tmdb = (path) => {
   const anime = ANIME[path.slice(1)];
@@ -133,7 +133,9 @@ const mock = createServer((req, res) => {
         ? [row("P1874", "20557937"), row("P11049", "../../evil.example/x"), row("P9751", "umc.cmc.show")]
         : id === "1396"
           ? [row("P11330", "GR751KNZY")]
-          : [];
+          : id === "1429"
+            ? [row("P11330", "GRANIME01")]
+            : [];
     return json(200, { results: { bindings } });
   }
   const found = tmdb(url.pathname.replace(/^\/3/, ""));
@@ -483,6 +485,12 @@ try {
     const theirs = (await api("/api/explore/title/tv/1396", { token: fan })).body.title.watch.yours;
     check("Crunchyroll can be a viewer's, and is then theirs to open first", took.status === 200 && theirs.length === 1 && theirs[0].name === "Crunchyroll", theirs);
     check("and Explore filters by it", parseExploreServices("283,8").join() === "8,283" && parseExploreServices("999").length === 0);
+    // TMDb has no offers in India for much of Crunchyroll's anime (Black Clover); Wikidata's id says it's there.
+    const unlisted = (await api("/api/explore/title/tv/1429", { token: fan })).body.title.watch;
+    check("an anime series TMDb lists nowhere, with a Crunchyroll id, streams there",
+      unlisted.stream.length === 1 && unlisted.stream[0].url === "https://www.crunchyroll.com/series/GRANIME01" && unlisted.yours[0]?.id === 283, unlisted);
+    const unknown = (await api("/api/explore/title/tv/1431", { token: fan })).body.title.watch;
+    check("and one Wikidata hasn't got there streams nowhere", unknown.stream.length === 0 && wikidataAsked.includes("1431"), unknown);
     const other = await signUp("subscriber");
     check("and only theirs", (await api("/api/explore/title/movie/603", { token: other })).body.title.watch.yours.length === 0);
   }
