@@ -41,7 +41,7 @@ export const MOODS: BrowseLink[] = [
  * and English, which has none of its own. */
 export const TASTE_LANGUAGES: BrowseLink[] = [{ id: "english", label: "English" }, ...LANGUAGES];
 
-/** The streaming services a viewer can say they have: Explore's six (backend EXPLORE_SERVICES). */
+/** The streaming services a viewer can say they have: Explore's (backend EXPLORE_SERVICES). */
 export const SERVICES: { id: number; label: string }[] = [
   { id: 8, label: "Netflix" },
   { id: 119, label: "Prime Video" },
@@ -49,6 +49,7 @@ export const SERVICES: { id: number; label: string }[] = [
   { id: 350, label: "Apple TV" },
   { id: 232, label: "Zee5" },
   { id: 237, label: "Sony Liv" },
+  { id: 283, label: "Crunchyroll" },
 ];
 
 const RECENT_KEY = "campfire.recentSearches";

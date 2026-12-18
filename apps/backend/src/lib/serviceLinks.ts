@@ -6,7 +6,7 @@ import { getDb } from "./mongodb";
  *
  * TMDb says which services have a title but links only to its own where-to-watch page, and the
  * services' own ids aren't in it. Wikidata keeps them for a good many titles (free, no key): the
- * item with this TMDb id carries its Netflix, Prime Video, JioHotstar, Apple TV and SonyLIV ids. One
+ * item with this TMDb id carries its Netflix, Prime Video, JioHotstar, Apple TV, SonyLIV and Crunchyroll ids. One
  * question per title, kept in Mongo (`serviceLinks`): a month when something was found, a week when
  * nothing was, since ids get added. A title Wikidata doesn't know keeps the service's search or
  * TMDb's page, as before; Wikidata not answering is never stored as "knows nothing".
@@ -23,6 +23,8 @@ const PROPERTIES: Record<string, { provider: number; only?: "movie" | "tv"; url:
   P9586: { provider: 350, only: "movie", url: (id) => `https://tv.apple.com/movie/${id}` },
   P9751: { provider: 350, only: "tv", url: (id) => `https://tv.apple.com/show/${id}` },
   P9465: { provider: 237, only: "tv", url: (id) => `https://www.sonyliv.com/shows/${id}` },
+  // Crunchyroll's series ids ("GR751KNZY"); a film there opens its search instead.
+  P11330: { provider: 283, only: "tv", url: (id) => `https://www.crunchyroll.com/series/${id}` },
 };
 /** The services a lookup can find a link for; a title on none of them isn't looked up. */
 export const LINKABLE_PROVIDERS = new Set(Object.values(PROPERTIES).map((p) => p.provider));

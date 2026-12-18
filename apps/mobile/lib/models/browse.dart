@@ -40,7 +40,7 @@ const browseMoods = <BrowseLink>[
 /// and English, which has none of its own.
 const tasteLanguages = <BrowseLink>[(id: 'english', label: 'English'), ...browseLanguages];
 
-/// The streaming services a viewer can say they have: Explore's six (backend EXPLORE_SERVICES).
+/// The streaming services a viewer can say they have: Explore's (backend EXPLORE_SERVICES).
 const tasteServices = <({int id, String label})>[
   (id: 8, label: 'Netflix'),
   (id: 119, label: 'Prime Video'),
@@ -48,6 +48,7 @@ const tasteServices = <({int id, String label})>[
   (id: 350, label: 'Apple TV'),
   (id: 232, label: 'Zee5'),
   (id: 237, label: 'Sony Liv'),
+  (id: 283, label: 'Crunchyroll'),
 ];
 
 /// What a viewer picked as their taste (backend lib/taste.ts, `PUT /auth/me/taste`): genre and

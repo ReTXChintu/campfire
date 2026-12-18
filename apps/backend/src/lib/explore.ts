@@ -38,6 +38,8 @@ export const EXPLORE_SERVICES = [
   { id: 350, name: "Apple TV" },
   { id: 232, name: "Zee5" },
   { id: 237, name: "Sony Liv" },
+  // Most anime in India streams here.
+  { id: 283, name: "Crunchyroll" },
 ] as const;
 const SERVICE_IDS = new Set<number>(EXPLORE_SERVICES.map((s) => s.id));
 
@@ -48,6 +50,7 @@ const SERVICE_SEARCH: Record<number, (title: string) => string> = {
   8: (t) => `https://www.netflix.com/search?q=${encodeURIComponent(t)}`,
   119: (t) => `https://www.primevideo.com/search?phrase=${encodeURIComponent(t)}`,
   350: (t) => `https://tv.apple.com/search?term=${encodeURIComponent(t)}`,
+  283: (t) => `https://www.crunchyroll.com/search?q=${encodeURIComponent(t)}`,
   192: (t) => `https://www.youtube.com/results?search_query=${encodeURIComponent(t)}`,
 };
 

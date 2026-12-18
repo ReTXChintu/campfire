@@ -15,6 +15,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MongoClient } from "mongodb";
+import { parseExploreServices } from "../src/lib/explore.ts";
 
 const HOLD = process.argv.includes("--hold");
 const envPath = process.argv.slice(2).find((a) => !a.startsWith("--")) || join(import.meta.dirname, "..", ".env");
@@ -63,6 +64,8 @@ const tmdb = (path) => {
                     { provider_id: 2336, provider_name: "JioHotstar", logo_path: "/h.jpg", display_priority: 2 },
                   ],
                   rent: [{ provider_id: 2, provider_name: "Apple TV Store", logo_path: "/a.jpg", display_priority: 3 }],
+                  // A film on Crunchyroll has no id there that Wikidata keeps: its search.
+                  ...(film[1] === "700" ? { free: [{ provider_id: 283, provider_name: "Crunchyroll", logo_path: "/cr.jpg", display_priority: 4 }] } : {}),
                 },
               },
             },
@@ -74,6 +77,7 @@ const tmdb = (path) => {
     return {
       id: 1396, name: "The Show", first_air_date: "2008-01-20", vote_average: 9, vote_count: 900, backdrop_path: "/sb.jpg", poster_path: "/sp.jpg",
       seasons: [{ season_number: 0, name: "Specials", episode_count: 1 }, { season_number: 1, name: "Season 1", episode_count: 2 }, { season_number: 2, name: "Season 2", episode_count: 2 }],
+      "watch/providers": { results: { IN: { link: "https://www.themoviedb.org/tv/1396/watch?locale=IN", flatrate: [{ provider_id: 283, provider_name: "Crunchyroll", logo_path: "/cr.jpg", display_priority: 1 }] } } },
     };
   }
   const season = path.match(/^\/tv\/1396\/season\/(\d+)$/);
@@ -119,12 +123,17 @@ const mock = createServer((req, res) => {
     return json(200, { result: cloudflareVideos.filter((v) => named(v.meta.name)) });
   }
   if (url.pathname === "/sparql") {
-    const id = (url.searchParams.get("query") ?? "").match(/wdt:P4947 "(\d+)"/)?.[1] ?? "?";
+    const id = (url.searchParams.get("query") ?? "").match(/wdt:P49(?:47|83) "(\d+)"/)?.[1] ?? "?";
     wikidataAsked.push(id);
     if (wikidataDown) return json(500, {});
     const row = (property, value) => ({ p: { value: `http://www.wikidata.org/prop/direct/${property}` }, v: { value } });
     // The Netflix id is real-shaped; the JioHotstar one isn't an id at all and must not become an address.
-    const bindings = id === "603" || id === "700" ? [row("P1874", "20557937"), row("P11049", "../../evil.example/x"), row("P9751", "umc.cmc.show")] : [];
+    const bindings =
+      id === "603" || id === "700"
+        ? [row("P1874", "20557937"), row("P11049", "../../evil.example/x"), row("P9751", "umc.cmc.show")]
+        : id === "1396"
+          ? [row("P11330", "GR751KNZY")]
+          : [];
     return json(200, { results: { bindings } });
   }
   const found = tmdb(url.pathname.replace(/^\/3/, ""));
@@ -465,6 +474,15 @@ try {
     check("(the viewer says which services they have)", saved.status === 200, saved);
     const mine = (await api("/api/explore/title/movie/603", { token: viewer })).body.title.watch.yours;
     check("the ones it streams on are theirs to open first", mine.length === 1 && mine[0].id === 8 && mine[0].name === "Netflix" && mine[0].url === "https://www.netflix.com/title/20557937", mine);
+    const series = (await api("/api/explore/title/tv/1396", { token: viewer })).body.title;
+    check("a series on Crunchyroll opens at its page there", offer(series, 283)?.url === "https://www.crunchyroll.com/series/GR751KNZY", offer(series, 283));
+    const crFilm = (await api("/api/explore/title/movie/700", { token: viewer })).body.title;
+    check("a film on Crunchyroll opens its search", offer(crFilm, 283)?.url === "https://www.crunchyroll.com/search?q=Nowhere%20Film", offer(crFilm, 283));
+    const fan = await signUp("anime-fan");
+    const took = await api("/auth/me/taste", { token: fan, method: "PUT", body: { genres: [], languages: [], services: [283] } });
+    const theirs = (await api("/api/explore/title/tv/1396", { token: fan })).body.title.watch.yours;
+    check("Crunchyroll can be a viewer's, and is then theirs to open first", took.status === 200 && theirs.length === 1 && theirs[0].name === "Crunchyroll", theirs);
+    check("and Explore filters by it", parseExploreServices("283,8").join() === "8,283" && parseExploreServices("999").length === 0);
     const other = await signUp("subscriber");
     check("and only theirs", (await api("/api/explore/title/movie/603", { token: other })).body.title.watch.yours.length === 0);
   }

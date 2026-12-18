@@ -112,7 +112,7 @@ function sections(kind: ExploreKind): Section[] {
   const films = kind !== "tv";
   const series = kind !== "movie";
   const when = <T>(condition: boolean, ...list: T[]) => (condition ? list : []);
-  const [netflix, prime, hotstar, apple, zee5, sony] = EXPLORE_SERVICES;
+  const [netflix, prime, hotstar, apple, zee5, sony, crunchyroll] = EXPLORE_SERVICES;
   return [
     { id: "top", title: `Top ${TOP_SIZE} today`, look: "rank", sources: [trending(kind, "day")] },
     {
@@ -179,6 +179,7 @@ function sections(kind: ExploreKind): Section[] {
     }),
     ...genre(kind, "romance", "Romance", 10749, null),
     language(kind, "anime", "Anime", "ja", { with_genres: "16" }),
+    service(kind, crunchyroll.id, crunchyroll.name),
     ...genre(kind, "horror", "Horror", 27, null),
     service(kind, apple.id, apple.name),
     ...genre(kind, "drama", "Dramas to get lost in", 18, 18),
