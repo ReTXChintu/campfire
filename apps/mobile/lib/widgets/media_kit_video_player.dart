@@ -164,7 +164,11 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
 
   bool _resumeSeekComplete = true;
   String? _mediaToken;
+  /// What went wrong, in words a viewer reads (playerErrorText), while it still matters: it goes once
+  /// the video plays on, which after a dropped connection it usually does by itself.
   String? _errorMessage;
+  Duration? _errorAt;
+  Timer? _errorTimer;
   Offset? _doubleTapLocalPosition;
   String? _hint; // a transient line over the video ("The host is controlling playback")
   Timer? _hintTimer;
@@ -314,6 +318,9 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
           if (!_firstPositionTickCompleter.isCompleted) _firstPositionTickCompleter.complete();
         }
         setState(() => _position = p);
+        // Playing on past where it went wrong: whatever it was is over.
+        final errorAt = _errorAt;
+        if (errorAt != null && (p - errorAt).abs() > const Duration(seconds: 2)) _clearError();
         _maybeSave();
         _maybeAutoAdvance();
         _updateUpNext();
@@ -369,7 +376,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
           failed(widget.startAt ?? (video.initialCompleted ? null : video.initialPositionSeconds));
           return;
         }
-        setState(() => _errorMessage = message);
+        _showError(message);
       }),
     ]);
     _bootstrap();
@@ -389,6 +396,28 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
       onSkipNext: video.nextFileId == null ? null : () => _goToNext(),
       onSkipPrevious: video.previousFileId == null ? null : () => _navigateToEpisode(video.previousFileId!),
     );
+  }
+
+  void _showError(String message) {
+    _errorTimer?.cancel();
+    setState(() {
+      _errorMessage = playerErrorText(message);
+      _errorAt = _position;
+    });
+    // Still playing ten seconds on (from what was buffered, or once reconnected): it's said its piece.
+    _errorTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && _playing && !_isBuffering) _clearError();
+    });
+  }
+
+  void _clearError() {
+    _errorTimer?.cancel();
+    if (mounted && (_errorMessage != null || _errorAt != null)) {
+      setState(() {
+        _errorMessage = null;
+        _errorAt = null;
+      });
+    }
   }
 
   /// An older backend: re-find the remembered picks by name (initialAudio*/initialSubtitle*).
@@ -541,6 +570,14 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
     if (needsResumeSeek) _resumeSeekComplete = false;
     _firstPositionTickCompleter = Completer<void>();
     _sawFirstPositionTick = false;
+    // A connection that drops for a moment is opened again where it left off, rather than the
+    // video stopping once what was buffered runs out.
+    final native = _player.platform;
+    if (native is NativePlayer) {
+      await native
+          .setProperty('stream-lavf-o', 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=10')
+          .catchError((_) {});
+    }
     await _player.open(Media(_streamUri(restartOffsetSeconds: resumeSeconds).toString()));
     await _player.setRate(_speed);
     await _player.setSubtitleTrack(_selectedSubtitleTrack);
@@ -555,6 +592,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
 
   @override
   void dispose() {
+    _errorTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
     _volumeHudTimer?.cancel();
@@ -1792,7 +1830,7 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
               left: 16,
               right: 16,
               top: landscape ? 72 : 52,
-              child: _Notice(text: _errorMessage!, danger: true),
+              child: Center(child: _Notice(text: _errorMessage!, danger: true, onClose: _clearError)),
             ),
 
           if (_hint != null)
@@ -2343,10 +2381,30 @@ class _Spinner extends StatelessWidget {
   }
 }
 
+/// What the player says when something goes wrong, for a viewer rather than a developer: mpv and
+/// ffmpeg speak of sockets, codecs and HTTP codes. Unknown messages get a general sentence.
+String playerErrorText(String raw) {
+  final m = raw.toLowerCase();
+  bool has(List<String> words) => words.any(m.contains);
+  if (has(['401', '403', 'unauthorized', 'forbidden'])) {
+    return 'This video stopped letting you in. Close it and open it again.';
+  }
+  if (has(['404', 'not found'])) return "This video isn't there any more.";
+  if (has(['timed out', 'timeout', 'connection', 'network', 'tcp', 'tls', 'ssl', 'socket', 'host', 'dns', 'resolve',
+      'end of file', 'i/o error', 'input/output', '500', '502', '503', '504', 'http error', 'reset', 'broken pipe'])) {
+    return 'Your connection dropped for a moment. Campfire is reconnecting. If the video stops, check your internet.';
+  }
+  if (has(['codec', 'decoder', 'decode', 'unsupported', 'format', 'demux', 'invalid data'])) {
+    return "This video's format can't be played on this device.";
+  }
+  return 'Something went wrong while playing. If the video stops, close it and open it again.';
+}
+
 class _Notice extends StatelessWidget {
   final String text;
   final bool danger;
-  const _Notice({required this.text, this.danger = false});
+  final VoidCallback? onClose;
+  const _Notice({required this.text, this.danger = false, this.onClose});
 
   @override
   Widget build(BuildContext context) {
@@ -2364,6 +2422,15 @@ class _Notice extends StatelessWidget {
           Icon(danger ? Icons.error_outline : Icons.lock_outline, size: 16, color: danger ? AppColors.danger : AppColors.amber),
           const SizedBox(width: 8),
           Flexible(child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.35))),
+          if (onClose != null) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Dismiss',
+              onPressed: onClose,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 16, color: Colors.white70),
+            ),
+          ],
         ],
       ),
     );
