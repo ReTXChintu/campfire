@@ -100,6 +100,17 @@ After that, publishing a GitHub Release redeploys automatically (`.github/workfl
 
 Both apps only ever serve plain HTTP — put a reverse proxy (nginx, Caddy, a load balancer) in front if you need TLS, same as Option A's backend.
 
+### Option C — as containers (how the live site runs)
+
+`.github/workflows/image.yml` runs the smoke tests and builds one image for each `v*` tag (or by hand, for a commit), kept at `ghcr.io/retxchintu/campfire`. It holds two parts, started with the same settings (`apps/backend/.env.example`, plus `FRONTEND_PORT`):
+
+| Part | Command | Port | Page to check |
+|------|---------|------|---------------|
+| Backend | the image's own | `PORT` | `/api/health/db` |
+| Web server | `node apps/frontend/serve.mjs` | `FRONTEND_PORT` | `/` |
+
+`/data` holds what must outlive it: `artwork`, `trickplay`, `renditions`, `request-images`, and `releases` with `Campfire.apk` and `Campfire.exe`. The `VITE_*` addresses are baked in by the workflow. The image has ffmpeg 6.1 from Ubuntu 24.04, the version the live server used before.
+
 ### Mobile / Desktop
 
 `flutter build apk` (Android) / `flutter build windows` (desktop admin build) from `apps/mobile`, pointed at the production backend via `--dart-define=API_URL=...`, then distributed through the Play Store or a direct download link — set `VITE_MOBILE_APP_DOWNLOAD_URL` / `VITE_DESKTOP_APP_DOWNLOAD_URL` in `apps/frontend/.env` to show "Get the App" / "Desktop App" buttons in the web app's top bar linking to them. No CI wiring for building/publishing either is set up yet.
