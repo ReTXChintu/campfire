@@ -19,16 +19,6 @@ jobs:
       mongo:
         image: mongo:7
         ports: ["27017:27017"]
-    env:
-      # Made-up values, as in ci.yml: nothing here reaches Drive or any real service.
-      MONGODB_URI: mongodb://127.0.0.1:27017
-      ADMIN_EMAIL: admin@ci.test
-      ADMIN_PASSWORD: ci-admin-password
-      DRIVE_ROOT_FOLDER_ID: ci-root
-      FRONTEND_URL: http://127.0.0.1:50000
-      AUTH_JWT_SECRET: ci-jwt-secret-not-a-real-one
-      MEDIA_TOKEN_SECRET: ci-media-secret-not-a-real-one
-      GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: e30=
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +26,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # Made-up values, as in ci.yml: nothing here reaches Drive or any real service.
+      - name: A made-up backend .env
+        run: |
+          cat > apps/backend/.env <<'EOF'
+          MONGODB_URI=mongodb://127.0.0.1:27017
+          ADMIN_EMAIL=admin@ci.test
+          ADMIN_PASSWORD=ci-admin-password
+          DRIVE_ROOT_FOLDER_ID=ci-root
+          FRONTEND_URL=http://127.0.0.1:5173
+          AUTH_JWT_SECRET=ci-jwt-secret-not-a-real-one
+          MEDIA_TOKEN_SECRET=ci-media-secret-not-a-real-one
+          GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=e30=
+          EOF
       - name: Backend — smoke tests
         run: npm run smoke -w @campfire/backend
 
@@ -58,8 +61,7 @@ jobs:
           mkdir -p data/releases && echo apk-file > data/releases/Campfire.apk && echo exe-file > data/releases/Campfire.exe && echo private > data/releases/other.txt
           sudo chown -R root:root data
           run=(docker run -d --network host --cap-drop ALL --security-opt no-new-privileges --memory 1g -v "$PWD/data:/data"
-            -e PORT=50001 -e FRONTEND_PORT=50000 -e MONGODB_DB_NAME=campfire-try
-            -e MONGODB_URI -e ADMIN_EMAIL -e ADMIN_PASSWORD -e DRIVE_ROOT_FOLDER_ID -e FRONTEND_URL -e AUTH_JWT_SECRET -e MEDIA_TOKEN_SECRET -e GOOGLE_SERVICE_ACCOUNT_KEY_BASE64)
+            --env-file apps/backend/.env -e PORT=50001 -e FRONTEND_PORT=50000 -e MONGODB_DB_NAME=campfire-try)
           api=http://127.0.0.1:50001; web=http://127.0.0.1:50000
           "${run[@]}" --name backend "$IMAGE"
           "${run[@]}" --name web "$IMAGE" node apps/frontend/serve.mjs
@@ -71,7 +73,7 @@ jobs:
           curl -fsS "$api/api/health/db" | grep -F '"ok":true'
           version="$(node -p 'require("./package.json").version')"
           curl -fsS "$api/api/app-version" | grep -F "\"version\":\"$version\""
-          curl -fsS -H 'content-type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" "$api/auth/login" | grep -q token
+          curl -fsS -H 'content-type: application/json' -d '{"email":"admin@ci.test","password":"ci-admin-password"}' "$api/auth/login" | grep -q token
           curl -fsS "$web/" | grep -q 'id="root"'
           curl -fsS "$web/watch/some-page" | grep -q 'id="root"'
           curl -fsS "$web/player-host.html" > /dev/null
