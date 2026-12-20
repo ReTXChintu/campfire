@@ -96,7 +96,7 @@ FRONTEND_PORT=50000
 2. Build both apps: `npm run build`.
 3. `npm run deploy:start` (wraps `pm2 start ecosystem.config.js`) — starts `campfire-backend` serving the API and `campfire-frontend` serving the static build, both over plain HTTP, on the ports from `.env`. `npm run deploy:stop` / `deploy:restart` / `deploy:logs` manage them the same way; `pm2 save && pm2 startup` (run manually, not wrapped) makes them survive a reboot.
 
-After that, publishing a GitHub Release redeploys automatically (`.github/workflows/release-deploy.yml`). It resets the server's checkout to the release commit (`git reset --hard`, so never hand-edit tracked files there; untracked ones like `.env` are kept), runs `npm ci`, builds and restarts pm2. It uses `npm ci` because `npm install` under a different npm version rewrites `package-lock.json`, and that local edit used to make the next deploy's `git pull` fail.
+Redeploying is by hand: pull the release's tag, `npm ci` (not `npm install`, which may rewrite `package-lock.json`), `npm run build`, `npm run deploy:restart`.
 
 Both apps only ever serve plain HTTP — put a reverse proxy (nginx, Caddy, a load balancer) in front if you need TLS, same as Option A's backend.
 
@@ -110,6 +110,8 @@ Both apps only ever serve plain HTTP — put a reverse proxy (nginx, Caddy, a lo
 | Web server | `node apps/frontend/serve.mjs` | `FRONTEND_PORT` | `/` |
 
 `/data` holds what must outlive it: `artwork`, `trickplay`, `renditions`, `request-images`, and `releases` with `Campfire.apk` and `Campfire.exe`. The `VITE_*` addresses are baked in by the workflow. The image has ffmpeg 6.1 from Ubuntu 24.04, the version the live server used before.
+
+Publishing a GitHub Release builds the Android and Windows apps and copies them to `/opt/var/campfire-data/releases` on the server (`.github/workflows/release-deploy.yml`). Then deploy the same tag from the pass-port admin panel.
 
 ### Mobile / Desktop
 

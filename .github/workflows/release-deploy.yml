@@ -1,9 +1,10 @@
-name: Release build & deploy
+name: Release apps
 
 # Only ever runs on a published GitHub Release, or by hand from the Actions tab — never on every
 # push. Builds the Android APK and Windows desktop app, ships both to the server with fixed
-# filenames (so apps/frontend/.env's VITE_MOBILE_APP_DOWNLOAD_URL/VITE_DESKTOP_APP_DOWNLOAD_URL
-# never need to change), then redeploys the web apps there.
+# filenames (so the web app's download links never need to change). The web app and backend are a
+# container: image.yml builds it for the same tag, and it is put live from the pass-port admin
+# panel. The apps offer the update once the backend runs the new version, so deploy soon after.
 on:
   release:
     types: [published]
@@ -177,9 +178,9 @@ jobs:
         with:
           name: windows-installer
 
-      # Always the same two destination filenames — overwrites whatever was there before, so
-      # apps/frontend/.env's download URLs never need updating.
-      - name: Upload builds to the server's frontend/public folder
+      # Always the same two destination filenames — overwrites whatever was there before, so the
+      # download links never need updating.
+      - name: Upload builds to the folder the web server takes them from
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -187,34 +188,4 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           source: "${{ env.APK_NAME }},${{ env.WINDOWS_INSTALLER_NAME }}"
-          target: "/opt/var/campfire/apps/frontend/public"
-
-      - name: Pull latest code, rebuild the web apps, restart pm2
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          port: ${{ secrets.DEPLOY_PORT || 22 }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script_stop: true
-          script: |
-            export NVM_DIR="$HOME/.nvm"
-            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-            nvm use node
-            cd /opt/var/campfire
-            # One-time cleanup: these builds used to ship under different filenames
-            # (app-release.apk / CampfireSetup.exe) — remove the stale copies so an old download
-            # link never keeps serving an outdated build.
-            rm -f apps/frontend/public/app-release.apk apps/frontend/public/CampfireSetup.exe
-            # The server is a mirror of the repo, never a place to edit tracked files: move it to
-            # exactly the commit this run is for (the release's tag, or the branch picked by hand)
-            # instead of `git pull`, which stops the whole deploy on any local change. Untracked and
-            # ignored files (.env, certs/, the APK/EXE above) are left alone.
-            git fetch --prune --tags origin
-            git reset --hard ${{ github.sha }}
-            # `npm ci`, not `npm install`: it installs exactly what package-lock.json says and never
-            # rewrites it. `npm install` under the server's newer npm reformatted the lock file on
-            # every deploy, and that local edit is what made the next deploy's `git pull` fail.
-            npm ci --no-audit --no-fund
-            npm run build
-            npm run deploy:restart
+          target: "/opt/var/campfire-data/releases"
