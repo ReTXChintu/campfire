@@ -19,8 +19,8 @@
     "googleapis": "^174.0.1",
     "jsonwebtoken": "^9.0.2",
     "livekit-server-sdk": "^2.14.0",
-    "mongodb": "^7.10.0",
-    "nodemailer": "^10.6.4"
+    "mongodb": "^7.10.1",
+    "nodemailer": "^10.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9",
@@ -32,8 +32,8 @@
     "@types/nodemailer": "^8.0.2",
     "eslint": "^9",
     "globals": "^14.0.0",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5",
-    "typescript-eslint": "^8"
+    "typescript-eslint": "^8.76.0"
   }
 }
