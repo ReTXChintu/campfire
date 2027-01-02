@@ -10,6 +10,7 @@ import {
   readDriveHeader,
 } from "../lib/drive";
 import { getCatalogVideo } from "../lib/catalogVideos";
+import { keptOf, sendKept } from "../lib/driveEdges";
 import { renditionFilePath } from "../lib/renditions";
 import { QUALITY_LADDER } from "../lib/qualityLadder";
 import { requireMediaAccess } from "../middleware/mediaAuth";
@@ -54,7 +55,8 @@ async function serveLocalFile(filePath: string, range: string | null, res: Respo
 async function serveStream(req: Request, res: Response) {
   const { fileId } = req.params;
   const range = req.headers.range ?? null;
-  const mimeType = await getMimeType(fileId);
+  const kept = req.method === "GET" ? await keptOf(fileId) : null;
+  const mimeType = kept?.mimeType ?? (await getMimeType(fileId));
 
   // MKV only takes the raw byte-passthrough path when a capable client explicitly asks for it
   // (desktop/mobile's media_kit-based player — see MediaKitVideoPlayer) — by default (and always
@@ -90,6 +92,9 @@ async function serveStream(req: Request, res: Response) {
   }
 
   if (isNativelyPlayable(mimeType) || (isMkv(mimeType) && wantsRaw)) {
+    // The file's start and index are on this disk (lib/driveEdges.ts); everything else is Drive's.
+    if (kept && (await sendKept(res, fileId, kept, range))) return;
+
     const driveRes = await streamFile(fileId, range);
 
     const passthroughHeaders = ["content-type", "content-length", "content-range", "accept-ranges"];

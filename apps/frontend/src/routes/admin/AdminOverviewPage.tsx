@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import AdminShell from "../../components/admin/AdminShell";
 import ScanButton from "../../components/admin/ScanButton";
 import PasswordResetsPanel from "../../components/admin/PasswordResetsPanel";
+import FileProblemsPanel from "../../components/admin/FileProblemsPanel";
 import { useAdminOverview } from "../../hooks/useAdminCatalog";
 import { useAdminRequestCounts } from "../../hooks/useAdminRequests";
 import { useLibrary } from "../../hooks/useCatalog";
@@ -99,6 +100,8 @@ export default function AdminOverviewPage() {
             <Tile label="Published series" value={publishedSeries} hint="Visible to viewers" tone="live" />
             <Tile label="Published films" value={publishedFilms} hint="Visible to viewers" tone="live" />
           </div>
+
+          <FileProblemsPanel files={overview.data?.problemFiles ?? []} />
 
           <div className="mt-8 grid items-start gap-5 xl:grid-cols-2">
             <section className="rounded-2xl border border-divider bg-surface p-5">

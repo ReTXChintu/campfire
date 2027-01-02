@@ -2,6 +2,7 @@ import { getDb } from "./mongodb";
 import type { RenditionHeight } from "./qualityLadder";
 import type { ArtworkFields } from "./artwork";
 import type { FileTracks, TrackNaming } from "./mediaTracks";
+import type { FileLayout } from "./driveEdges";
 import { deleteFileEmbeds } from "./embed";
 import type { VersionFields } from "./versions";
 
@@ -45,6 +46,8 @@ export type CatalogVideo = {
   // video's own names/defaults for them, layered over its season's and series'.
   tracks?: FileTracks | null;
   trackNaming?: TrackNaming | null;
+  // Which parts of the file are kept on this server, and whether it can be jumped in (lib/driveEdges.ts).
+  layout?: FileLayout | null;
   createdAt: Date;
   curatedAt: Date | null;
   curatedBy: string | null;

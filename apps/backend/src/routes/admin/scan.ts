@@ -3,6 +3,7 @@ import { requireAdmin } from "../../middleware/auth";
 import { runScan } from "../../lib/catalogScan";
 import { matchCatalog } from "../../lib/episodeArtwork";
 import { queueStaleTrackReads } from "../../lib/mediaTracks";
+import { queueStaleEdges } from "../../lib/driveEdges";
 import { ensureIndexes as ensureCatalogVideoIndexes } from "../../lib/catalogVideos";
 import { ensureIndexes as ensureCatalogFolderIndexes } from "../../lib/catalogFolders";
 
@@ -16,6 +17,8 @@ router.post("/", requireAdmin, async (_req, res) => {
   matchCatalog().catch((error) => console.error("Artwork auto-match failed:", error));
   // …and their audio/subtitle tracks read (new or replaced files only).
   queueStaleTrackReads().catch((error) => console.error("Track reading failed to start:", error));
+  // …and their start and index kept here, which also finds the ones cut short or without an index.
+  queueStaleEdges().catch((error) => console.error("Reading file starts failed to start:", error));
   res.json(result);
 });
 

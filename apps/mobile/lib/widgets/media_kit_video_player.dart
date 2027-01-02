@@ -578,13 +578,20 @@ class _MediaKitVideoPlayerState extends State<MediaKitVideoPlayer> with WidgetsB
           .setProperty('stream-lavf-o', 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=10')
           .catchError((_) {});
     }
-    await _player.open(Media(_streamUri(restartOffsetSeconds: resumeSeconds).toString()));
+    // Opened at the place to carry on from, so the beginning is never loaded only to be left.
+    final resumeAt = Duration(milliseconds: (resumeSeconds * 1000).round());
+    await _player.open(Media(
+      _streamUri(restartOffsetSeconds: resumeSeconds).toString(),
+      start: needsResumeSeek ? resumeAt : null,
+    ));
     await _player.setRate(_speed);
     await _player.setSubtitleTrack(_selectedSubtitleTrack);
     if (needsResumeSeek) {
-      // A seek issued before playback has genuinely started is silently dropped by mpv.
       await _firstPositionTickCompleter.future;
-      await _player.seek(Duration(milliseconds: (resumeSeconds * 1000).round()));
+      if (!mounted) return;
+      // Started at the beginning all the same: jump, now that playing has begun (mpv drops a seek
+      // made before that).
+      if (_position < resumeAt - const Duration(seconds: 30)) await _player.seek(resumeAt);
     }
     _resumeSeekComplete = true;
     _onPlayerReadyForParty();

@@ -30,6 +30,9 @@ apps/backend/renditions/
 apps/backend/artwork/
 apps/backend/request-images/
 
+# the start and index of each library file (apps/backend/src/lib/driveEdges.ts) — a cache
+apps/backend/drive-edges/
+
 # mobile/desktop app builds served for download - too large for git, regenerate from a flutter build
 apps/frontend/public/*.apk
 apps/frontend/public/*.zip

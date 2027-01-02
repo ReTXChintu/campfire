@@ -90,6 +90,11 @@ export const env = {
   get trickplayDir() {
     return resolve(process.env.TRICKPLAY_DIR || join(__dirname, "..", "..", "trickplay"));
   },
+  // The start and the index of each library file (see lib/driveEdges.ts), so a video opens or jumps
+  // without waiting on Drive for them. A cache, about 5 MB a file: delete it and it's made again.
+  get driveEdgesDir() {
+    return resolve(process.env.DRIVE_EDGES_DIR || join(__dirname, "..", "..", "drive-edges"));
+  },
   get trickplayEnabled() {
     return !/^(0|off|false|no)$/i.test(process.env.TRICKPLAY ?? "");
   },

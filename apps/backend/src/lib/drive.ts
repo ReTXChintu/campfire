@@ -183,8 +183,8 @@ export function isNativelyPlayable(mimeType: string): boolean {
 // "video/x-matroska" is the IANA-registered type, but Google Drive's own detector reports plain
 // "video/matroska" for at least some MKV files (confirmed live — Drive doesn't consistently use
 // the x- prefixed form) — both are accepted so isMkv() doesn't silently miss real MKV files and
-// fall back to the ffmpeg remux path.
-const MKV_MIME_TYPES = new Set(["video/x-matroska", "video/matroska"]);
+// fall back to the ffmpeg remux path. "video/mkv" turned up on one too.
+const MKV_MIME_TYPES = new Set(["video/x-matroska", "video/matroska", "video/mkv"]);
 
 export function isMkv(mimeType: string): boolean {
   return MKV_MIME_TYPES.has(mimeType);

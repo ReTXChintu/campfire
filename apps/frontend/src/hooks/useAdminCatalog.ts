@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostText, apiPut } from "../lib/api";
-import type { CatalogArtwork, CatalogFolder, CatalogVideo, FileTrack, TrackNaming, ViewerTrack } from "../lib/types";
+import type { CatalogArtwork, CatalogFolder, CatalogVideo, FileProblem, FileTrack, TrackNaming, ViewerTrack } from "../lib/types";
 import { useInvalidateCatalog } from "./useCatalog";
 
 type AdminOverview = {
@@ -10,6 +10,8 @@ type AdminOverview = {
   unpublishedVideos: CatalogVideo[];
   rootFolders: CatalogFolder[];
   rootVideos: CatalogVideo[];
+  /** Files that stop early or can't be jumped in. Missing from an older backend. */
+  problemFiles?: { id: string; title: string; driveName: string; problem: FileProblem }[];
 };
 
 export function useAdminOverview() {

@@ -1,6 +1,7 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAdminVideo, useDeleteVideo } from "../../hooks/useAdminCatalog";
 import { ApiError } from "../../lib/api";
+import { FILE_PROBLEMS } from "../../lib/fileProblems";
 import AdminShell from "../../components/admin/AdminShell";
 import VideoCurationForm from "../../components/admin/VideoCurationForm";
 import ArtworkPanel from "../../components/admin/ArtworkPanel";
@@ -55,6 +56,13 @@ export default function AdminCatalogVideoPage() {
           </span>
         )}
       </div>
+
+      {video.layout?.problem && (
+        <p role="status" className="mb-5 rounded-xl border border-amber/40 bg-surface px-4 py-3 text-sm text-text-secondary">
+          <span className="font-semibold text-amber">{FILE_PROBLEMS[video.layout.problem].label}.</span>{" "}
+          {FILE_PROBLEMS[video.layout.problem].detail}
+        </p>
+      )}
 
       <VideoCurationForm
         fileId={fileId!}

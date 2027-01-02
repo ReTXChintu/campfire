@@ -59,6 +59,7 @@ import adminSourceRoutes from "./routes/admin/sources";
 import adminAnilistRoutes from "./routes/admin/anilist";
 import adminResetRoutes from "./routes/admin/resets";
 import { queueStaleTrackReads } from "./lib/mediaTracks";
+import { queueStaleEdges } from "./lib/driveEdges";
 import { matchCatalog } from "./lib/episodeArtwork";
 
 const app = express();
@@ -159,6 +160,12 @@ Promise.all([
         if (n > 0) console.log(`Tracks: reading ${n} file(s) in the background`);
       })
       .catch((error) => console.error("Track reading failed to start:", error));
+    // …and the start and index of each, kept on this disk so a video opens and jumps quickly.
+    queueStaleEdges()
+      .then((n) => {
+        if (n > 0) console.log(`File starts: reading ${n} file(s) in the background`);
+      })
+      .catch((error) => console.error("Reading file starts failed to start:", error));
   })
   .catch((error) => {
     console.error("Failed to seed admin user:", error);

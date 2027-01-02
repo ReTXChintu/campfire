@@ -152,7 +152,11 @@ export type RenditionEntry = { status: RenditionStatus; error: string | null; ge
 // Keyed by height as a string ("480" | "720" | "1080").
 export type CatalogVideoRenditions = Partial<Record<string, RenditionEntry>>;
 
+/** A file that stops early, or has no index to jump by (backend lib/driveEdges.ts). */
+export type FileProblem = "cut-short" | "no-index";
+
 export type CatalogVideo = {
+  layout?: { problem: FileProblem | null } | null;
   _id: string;
   parentFolderId: string;
   driveName: string;
