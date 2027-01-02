@@ -7,7 +7,7 @@ Monorepo: `apps/frontend` (Vite + React SPA, deploys as a static site), `apps/ba
 ## How it works
 
 - **Login**: no OAuth — plain email/password. One admin account is seeded into Mongo from `ADMIN_EMAIL`/`ADMIN_PASSWORD` on every backend startup (edit those two vars and restart the backend to change the password); anyone else can sign up for their own account from the login screen, same as the old "any Google account can sign in" behavior, just with a password instead of an OAuth handshake. Signup never grants admin — only the seeded `ADMIN_EMAIL` account gets the admin UI.
-- **Google Drive access**: server-side only, via a Service Account (`GOOGLE_SERVICE_ACCOUNT_KEY_BASE64`) — unrelated to login. Service accounts have no storage quota of their own, so the target Drive folder only needs to be shared with the service account's email as **Viewer**; the app never writes to Drive. New content is uploaded by hand through Drive's own UI.
+- **Google Drive access**: server-side only, via a Service Account (`GOOGLE_SERVICE_ACCOUNT_KEY_BASE64`) — unrelated to login. Service accounts have no storage quota of their own, so the target Drive folder only needs to be shared with the service account's email as **Viewer**. New content is uploaded from the web admin (`/admin/upload`) into the admin's own Drive, over a separate sign-in (see "Uploading from the admin"), or by hand through Drive's own UI.
 
 ## Google Cloud setup (Drive access only)
 
@@ -15,7 +15,8 @@ Monorepo: `apps/frontend` (Vite + React SPA, deploys as a static site), `apps/ba
 2. **Enable the Drive API**: APIs & Services → Library → search "Google Drive API" → Enable.
 3. **Create a Service Account**: Credentials → Create Credentials → Service account (e.g. `drive-reader`, no project IAM roles needed) → Keys tab → Add Key → JSON → download. Treat this file as a secret — never commit it.
 4. **Share the target Drive folder** with the service account's `client_email` (found in the downloaded JSON) as **Viewer**.
-5. **Get the folder ID**: from the folder's URL, `https://drive.google.com/drive/folders/<FOLDER_ID>` — the trailing segment is your `DRIVE_ROOT_FOLDER_ID`.
+5. **Uploading from the admin** (optional): in a Google Cloud project, turn on the Drive API, set up the consent screen as External with the scope `.../auth/drive.file` and publish it, then create an OAuth client of the type Web application with the redirect address shown at `/admin/settings` (`<API address>/api/admin/drive/callback`; Google wants https, except on localhost). Put its ID and secret in at `/admin/settings` and press Connect with Google. They're kept sealed in Mongo, not in `.env`.
+6. **Get the folder ID**: from the folder's URL, `https://drive.google.com/drive/folders/<FOLDER_ID>` — the trailing segment is your `DRIVE_ROOT_FOLDER_ID`.
 
 ## Environment variables
 
@@ -38,7 +39,7 @@ MONGODB_DB_NAME=stream
 GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=    # base64 of the entire downloaded service-account JSON file
                                        # e.g. `base64 -w0 service-account.json`
 
-DRIVE_ROOT_FOLDER_ID=                 # target folder id (Google Cloud setup, step 5)
+DRIVE_ROOT_FOLDER_ID=                 # target folder id (Google Cloud setup, step 6)
 ```
 
 And copy `apps/frontend/.env.example` to `apps/frontend/.env`:

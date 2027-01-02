@@ -25,7 +25,8 @@ import {
 } from "../../lib/subtitleSets";
 import { deleteProgressForFile } from "../../lib/progress";
 import { endWatchPartiesForFile } from "../../lib/watchParties";
-import { convertSrtTextToVtt, probeStreams, trashDriveFile } from "../../lib/drive";
+import { convertSrtTextToVtt, probeStreams } from "../../lib/drive";
+import { trashLibraryFile } from "../../lib/uploadDrive";
 import { storableTiersFor } from "../../lib/qualityLadder";
 import { listVideosByParent } from "../../lib/catalogVideos";
 import { filmKey, MAX_VERSION_LABEL, setVersion, sortVersions, versionLabels } from "../../lib/versions";
@@ -220,7 +221,7 @@ router.post("/:fileId/renditions", requireAdmin, async (req, res) => {
 });
 
 // Removes a video everywhere: the Drive file itself (trashed, not permanently deleted — see
-// trashDriveFile), its subtitle sets, every user's progress on it, its on-disk renditions, any open
+// trashLibraryFile), its subtitle sets, every user's progress on it, its on-disk renditions, any open
 // watch party on it, and finally the catalog doc. Drive goes first on purpose: if trashing fails
 // (the service account lacks Editor access on the library folder), nothing else is touched —
 // otherwise the next scan would just re-import the still-present Drive file as a fresh "pending"
@@ -234,7 +235,7 @@ router.delete("/:fileId", requireAdmin, async (req, res) => {
   }
 
   try {
-    await trashDriveFile(fileId);
+    await trashLibraryFile(fileId);
   } catch (error) {
     console.error(`Failed to trash Drive file ${fileId}:`, error);
     res.status(502).json({

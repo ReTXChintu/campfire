@@ -121,3 +121,9 @@ export async function unlinkSubtitleSetsForVideos(videoIds: string[]): Promise<v
     { $set: { linkedVideoId: null, linkedAt: null } },
   );
 }
+
+/** Added subtitles, moved to the file that takes another's place. */
+export async function moveSubtitleSets(fromVideoId: string, toVideoId: string): Promise<void> {
+  const col = await collection();
+  await col.updateMany({ linkedVideoId: fromVideoId }, { $set: { linkedVideoId: toVideoId } });
+}

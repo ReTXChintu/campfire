@@ -212,3 +212,9 @@ export async function deleteViewerProgress(userId: string, fileIds: string[]): P
   const { deletedCount } = await col.deleteMany({ userId, fileId: { $in: fileIds } });
   return deletedCount;
 }
+
+/** Every viewer's place in a file, moved to the one that takes its place. */
+export async function moveProgress(fromFileId: string, toFileId: string): Promise<void> {
+  const col = await collection();
+  await col.updateMany({ fileId: fromFileId }, { $set: { fileId: toFileId } });
+}

@@ -149,6 +149,14 @@ export const env = {
   get animeMapUrl() {
     return process.env.ANIME_MAP_URL || "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json";
   },
+  // Google's APIs (Drive). Test hook only (scripts/smoke-uploads.mjs points it at a local mock, which
+  // then answers for sign-in too); never set in prod.
+  get googleApiBase() {
+    return process.env.GOOGLE_API_BASE || "https://www.googleapis.com";
+  },
+  get googleApiStandIn() {
+    return !!process.env.GOOGLE_API_BASE;
+  },
   // Test hooks too (scripts/smoke-sources.mjs).
   get bunnyApiBase() {
     return process.env.BUNNY_API_BASE || "https://video.bunnycdn.com";

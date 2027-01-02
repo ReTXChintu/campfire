@@ -208,3 +208,15 @@ export async function getBreadcrumbChain(
   }
   return chain;
 }
+
+/** A series or season folder the upload page made: named, and out at once when asked. One that was
+ * there already is left as the admin has it. */
+export async function settleUploadedFolder(folderId: string, title: string, by: string, publish: boolean): Promise<void> {
+  const col = await collection();
+  const now = new Date();
+  await col.updateOne({ _id: folderId, title: null }, { $set: { title } });
+  await col.updateOne(
+    { _id: folderId, status: "pending" },
+    { $set: { status: publish ? ("published" as const) : ("curated" as const), curatedAt: now, curatedBy: by, updatedAt: now } },
+  );
+}

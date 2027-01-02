@@ -395,6 +395,18 @@ async function searchVersion(query: string, year: number | null): Promise<Catalo
   return released.length === 1 ? toArtwork(released[0], "movie", "auto") : null;
 }
 
+export type FoundTitle = { tmdbType: "movie" | "tv"; tmdbId: string; title: string; year: number | null; posterPath: string | null };
+
+/** The title a file name means, by the same rules as above, for a file that isn't in the library yet
+ * (lib/uploads.ts). Null when nothing certain was found. */
+export async function findTitle(type: "movie" | "tv", query: string, year: number | null): Promise<FoundTitle | null> {
+  const found = await tmdbFetch<{ results: TmdbResult[] }>(`/search/${type}`, { query, include_adult: "false" });
+  const match = pickMatch(found?.results ?? [], query, year);
+  if (match) return { tmdbType: type, tmdbId: String(match.id), title: match.title ?? match.name ?? query, year: yearOf(match), posterPath: match.poster_path ?? null };
+  const version = type === "movie" ? await searchVersion(query, year) : null;
+  return version && { tmdbType: type, tmdbId: version.tmdbId, title: version.title, year: version.year, posterPath: version.posterPath };
+}
+
 /** Resolves a pasted IMDb or TMDb link to artwork, or null when TMDb doesn't know it. */
 async function fromLink(link: string): Promise<CatalogArtwork | null> {
   const parsed = parseReferenceLink(link);

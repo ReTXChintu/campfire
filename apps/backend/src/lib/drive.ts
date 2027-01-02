@@ -8,25 +8,27 @@ import { join, dirname } from "node:path";
 import { env } from "../config/env";
 import { videoBitrateKbpsFor, audioBitrateKbpsFor } from "./qualityLadder";
 
-// The app never *uploads* to Drive. (It briefly did, for an in-app upload flow — abandoned
-// because service accounts have no storage quota of their own, so any byte-upload under a regular
-// "My Drive" folder fails with "Service Accounts do not have storage quota" — only shared drives
-// or real-user OAuth delegation can, neither of which fits a personal account. Uploads happen by
-// hand in Drive's own UI; the admin panel is a local convert-and-download tool.) The one write it
-// does do is trashing a file from the admin "Delete video" action (see trashDriveFile) — a
-// metadata update, no storage involved, so it works fine as long as the service account has
-// Editor access on the shared library folder. Hence the full scope rather than drive.readonly.
+// The service account never *uploads* to Drive: it has no storage quota of its own, so any upload
+// under a regular "My Drive" folder fails. Uploads go in as the admin, who signs in to Google for
+// it (lib/uploadDrive.ts). The one write done here is trashing a file from the admin "Delete video"
+// action (see trashDriveFile) — a metadata update, no storage involved, so it works as long as the
+// service account has Editor access on the shared library folder. Hence the full scope rather than
+// drive.readonly.
 const DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive"];
 
 let driveClient: drive_v3.Drive | undefined;
 let jwtClient: InstanceType<typeof google.auth.JWT> | undefined;
 
+const serviceAccount = () =>
+  JSON.parse(Buffer.from(env.googleServiceAccountKeyBase64, "base64").toString("utf-8")) as { client_email: string; private_key: string };
+
+/** Who the library folders are shared with. */
+export const serviceAccountEmail = () => serviceAccount().client_email;
+
 function getAuthClient() {
   if (jwtClient) return jwtClient;
 
-  const credentials = JSON.parse(
-    Buffer.from(env.googleServiceAccountKeyBase64, "base64").toString("utf-8"),
-  ) as { client_email: string; private_key: string };
+  const credentials = serviceAccount();
 
   jwtClient = new google.auth.JWT({
     email: credentials.client_email,
@@ -38,7 +40,13 @@ function getAuthClient() {
 
 function getDrive(): drive_v3.Drive {
   if (driveClient) return driveClient;
-  driveClient = google.drive({ version: "v3", auth: getAuthClient() });
+  if (env.googleApiStandIn) {
+    const auth = new google.auth.OAuth2();
+    auth.setCredentials({ access_token: "service-account" });
+    driveClient = google.drive({ version: "v3", auth, rootUrl: `${env.googleApiBase}/` });
+  } else {
+    driveClient = google.drive({ version: "v3", auth: getAuthClient() });
+  }
   return driveClient;
 }
 
@@ -67,18 +75,21 @@ export type DriveFolderItem = {
   id: string;
   name: string;
   createdTime?: string | null;
+  /** An uploads folder that stands for another one in the library (lib/uploads.ts): what's in it
+   * belongs there. */
+  standsFor?: string | null;
 };
 
 export type DriveListItem = DriveVideoItem | DriveFolderItem;
 
 const LIST_FIELDS =
-  "nextPageToken, files(id, name, mimeType, size, videoMediaMetadata, parents, createdTime)";
+  "nextPageToken, files(id, name, mimeType, size, videoMediaMetadata, parents, createdTime, properties)";
 
 function toListItem(file: drive_v3.Schema$File): DriveListItem | null {
   if (!file.id || !file.name) return null;
 
   if (file.mimeType === FOLDER_MIME_TYPE) {
-    return { kind: "folder", id: file.id, name: file.name, createdTime: file.createdTime };
+    return { kind: "folder", id: file.id, name: file.name, createdTime: file.createdTime, standsFor: file.properties?.campfireAs || null };
   }
 
   if (file.mimeType?.startsWith("video/")) {

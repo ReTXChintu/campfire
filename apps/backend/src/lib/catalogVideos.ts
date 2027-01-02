@@ -338,3 +338,37 @@ export async function markRenditionFailed(fileId: string, height: RenditionHeigh
     { $set: { [`renditions.${height}`]: { status: "failed", error, generatedAt: null } } },
   );
 }
+
+/** A file the upload page put in Drive, which an admin has already said what is: named, and out at
+ * once when they asked for that. A hand-typed name isn't claimed, so TMDb's can still replace it. */
+export async function settleUploadedVideo(fileId: string, title: string, by: string, publish: boolean): Promise<void> {
+  const col = await collection();
+  const now = new Date();
+  await col.updateOne({ _id: fileId, title: null }, { $set: { title } });
+  await col.updateOne(
+    { _id: fileId, status: "pending" },
+    { $set: { status: "curated" as const, curatedAt: now, curatedBy: by, updatedAt: now } },
+  );
+  if (publish) await publishVideo(fileId);
+}
+
+/** What an admin set on a file, moved to the one that takes its place. Its tracks, seek-bar
+ * pictures and smaller versions are the old file's own, and are made again. */
+export async function takeOverVideo(oldId: string, newId: string): Promise<void> {
+  const col = await collection();
+  const old = await col.findOne({ _id: oldId });
+  if (!old) return;
+  const { title, titleOverridden, status, subtitleSetIds, introStart, introEnd, introOverridden, outroStart, episodeOrder, curatedAt, curatedBy } = old;
+  await col.updateOne(
+    { _id: newId },
+    {
+      $set: {
+        title, titleOverridden, status, subtitleSetIds, introStart, introEnd, introOverridden, outroStart, episodeOrder, curatedAt, curatedBy,
+        trackNaming: old.trackNaming ?? null,
+        versionLabel: old.versionLabel ?? null,
+        mainVersion: old.mainVersion ?? false,
+        updatedAt: new Date(),
+      },
+    },
+  );
+}

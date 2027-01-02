@@ -144,7 +144,7 @@ type TmdbEpisode = {
   vote_count?: number;
 };
 
-async function fetchSeason(seriesTmdbId: string, season: number): Promise<TmdbEpisode[] | null> {
+export async function fetchSeason(seriesTmdbId: string, season: number): Promise<TmdbEpisode[] | null> {
   const data = await tmdbFetch<{ episodes?: TmdbEpisode[] }>(`/tv/${seriesTmdbId}/season/${season}`, {});
   return data?.episodes ?? null;
 }

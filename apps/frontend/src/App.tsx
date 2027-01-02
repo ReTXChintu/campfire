@@ -35,6 +35,8 @@ const SectionPage = lazyRoute(() => import("./routes/SectionPage"));
 const TitlePage = lazyRoute(() => import("./routes/TitlePage"));
 const ResetPasswordPage = lazyRoute(() => import("./routes/ResetPasswordPage"));
 const AdminOverviewPage = lazyRoute(() => import("./routes/admin/AdminOverviewPage"));
+const AdminUploadPage = lazyRoute(() => import("./routes/admin/AdminUploadPage"));
+const AdminSettingsPage = lazyRoute(() => import("./routes/admin/AdminSettingsPage"));
 const AdminCatalogPage = lazyRoute(() => import("./routes/admin/AdminCatalogPage"));
 const AdminRequestsPage = lazyRoute(() => import("./routes/admin/AdminRequestsPage"));
 const AdminEmbedsPage = lazyRoute(() => import("./routes/admin/AdminEmbedsPage"));
@@ -232,6 +234,22 @@ export default function App() {
             element={
               <AdminRoute>
                 <AdminAnimePage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/upload"
+            element={
+              <AdminRoute>
+                <AdminUploadPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/settings"
+            element={
+              <AdminRoute>
+                <AdminSettingsPage />
               </AdminRoute>
             }
           />

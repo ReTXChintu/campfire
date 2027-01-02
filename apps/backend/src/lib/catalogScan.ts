@@ -12,6 +12,8 @@ import {
   deleteVideosByIds,
 } from "./catalogVideos";
 import { unlinkSubtitleSetsForVideos } from "./subtitleSets";
+import { uploadFolderIds } from "./uploadDrive";
+import { replacedFileIds } from "./uploads";
 
 const MAX_DEPTH = 12;
 const NEW_ITEMS_CAP = 200;
@@ -52,6 +54,11 @@ export type ScanResult = {
  * to re-see them this run — that would be silent, incorrect data loss on a transient blip. Every
  * such folder's entire previously-known subtree (computed from what the DB already knew before this
  * scan, since we can't re-walk it) is excluded from the deletion sweep.
+ *
+ * Uploads (lib/uploads.ts) are in a folder of their own, which is read after the library folder as
+ * if the two were one: what's in it belongs to the library's root, and a folder in it can stand for
+ * one that's in the library already (`standsFor`), so that a new season of a series put in Drive by
+ * hand lands in that series. Files an upload took the place of are passed over.
  */
 export async function runScan(): Promise<ScanResult> {
   const result: ScanResult = {
@@ -88,13 +95,17 @@ export async function runScan(): Promise<ScanResult> {
   const seenFolderIds = new Set<string>();
   const seenVideoIds = new Set<string>();
   const unwalkedFolderIds = new Set<string>(); // errored or depth-capped — subtree excluded from deletion
-  const queue: { folderId: string; depth: number }[] = [{ folderId: env.driveRootFolderId, depth: 0 }];
+  const [uploads, replaced] = await Promise.all([uploadFolderIds(), replacedFileIds()]);
+  // `as` is the folder its contents belong to: itself, but for the uploads.
+  const queue: { folderId: string; as: string; depth: number }[] = [{ folderId: env.driveRootFolderId, as: env.driveRootFolderId, depth: 0 }];
+  // Last, so that whatever a folder stands for has been seen by then.
+  const later = uploads.map((folderId) => ({ folderId, as: env.driveRootFolderId, depth: 0 }));
 
-  while (queue.length > 0) {
-    const { folderId, depth } = queue.shift()!;
+  while (queue.length > 0 || later.length > 0) {
+    const { folderId, as, depth } = queue.shift() ?? later.shift()!;
     if (visited.has(folderId)) continue;
     if (depth > MAX_DEPTH) {
-      unwalkedFolderIds.add(folderId);
+      unwalkedFolderIds.add(as);
       continue;
     }
     visited.add(folderId);
@@ -105,38 +116,41 @@ export async function runScan(): Promise<ScanResult> {
     } catch (error) {
       console.error(`[scan] failed to list folder ${folderId}:`, error);
       result.erroredFolderIds.push(folderId);
-      unwalkedFolderIds.add(folderId);
+      unwalkedFolderIds.add(as);
       continue;
     }
     const { items, thumbnailFileId } = contents;
-    await updateFolderThumbnail(folderId, thumbnailFileId);
+    if (as === folderId) await updateFolderThumbnail(folderId, thumbnailFileId);
 
     for (const item of items) {
-      if (item.kind === "folder") {
+      if (item.kind === "folder" && item.standsFor && (seenFolderIds.has(item.standsFor) || unwalkedFolderIds.size > 0)) {
+        // Only while that one's still there; after that it's a folder like any other.
+        queue.push({ folderId: item.id, as: item.standsFor, depth: depth + 1 });
+      } else if (item.kind === "folder") {
         result.foldersScanned++;
         seenFolderIds.add(item.id);
         const { upsertedCount } = await upsertScannedFolder({
           folderId: item.id,
-          parentFolderId: folderId,
+          parentFolderId: as,
           driveName: item.name,
         });
         if (upsertedCount > 0) {
           result.foldersAdded++;
           if (result.newFolders.length < NEW_ITEMS_CAP) {
-            result.newFolders.push({ id: item.id, driveName: item.name, parentFolderId: folderId });
+            result.newFolders.push({ id: item.id, driveName: item.name, parentFolderId: as });
           } else {
             result.newFoldersTruncated = true;
           }
         }
-        queue.push({ folderId: item.id, depth: depth + 1 });
-      } else {
+        queue.push({ folderId: item.id, as: item.id, depth: depth + 1 });
+      } else if (!replaced.has(item.id)) {
         result.videosScanned++;
         seenVideoIds.add(item.id);
         const durationMillis = item.durationMillis ? Number(item.durationMillis) : 0;
         const sizeBytes = item.size ? Number(item.size) : null;
         const { upsertedCount } = await upsertScannedVideo({
           fileId: item.id,
-          parentFolderId: folderId,
+          parentFolderId: as,
           driveName: item.name,
           mimeType: item.mimeType,
           sizeBytes: sizeBytes && sizeBytes > 0 ? sizeBytes : null,
@@ -148,7 +162,7 @@ export async function runScan(): Promise<ScanResult> {
             result.newVideos.push({
               id: item.id,
               driveName: item.name,
-              parentFolderId: folderId,
+              parentFolderId: as,
               mimeType: item.mimeType,
             });
           } else {
