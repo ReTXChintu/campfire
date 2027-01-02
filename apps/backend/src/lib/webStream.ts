@@ -247,8 +247,11 @@ export type Named = { n: number; label: string; language: string | null };
 const quoted = (s: string) => `"${s.replace(/["\r\n]/g, "'")}"`;
 
 /** The list of what there is to play. `query` goes on every address (the token); `audio` is the
- * track to start with. */
-export function masterPlaylist(stream: WebStream, query: string, names: { audio: Named[]; subtitles: Named[] }, audio: number | null): string {
+ * track to start with. With `soundOnly` the picture is left out, for a page that decodes that
+ * itself (the web app's lib/hevc). */
+export function masterPlaylist(
+  stream: WebStream, query: string, names: { audio: Named[]; subtitles: Named[] }, audio: number | null, soundOnly = false,
+): string {
   const seconds = stream.pieces.reduce((sum, p) => sum + p.seconds, 0);
   const first = stream.audio.find((a) => a.track.n === audio) ?? stream.audio.find((a) => a.track.isDefault) ?? stream.audio[0];
   const lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"];
@@ -265,11 +268,14 @@ export function masterPlaylist(stream: WebStream, query: string, names: { audio:
   };
   for (const a of stream.audio) media("AUDIO", a.track, names.audio, a === first, "audio");
   for (const t of stream.subtitles) media("SUBTITLES", t, names.subtitles, false, "subtitles");
-  const codecs = [stream.video.mp4.codec, ...new Set([first, ...stream.audio].flatMap((a) => (a ? [a.mp4.codec] : [])))];
+  const alone = soundOnly && first;
+  const codecs = [...(alone ? [] : [stream.video.mp4.codec]), ...new Set([first, ...stream.audio].flatMap((a) => (a ? [a.mp4.codec] : [])))];
   lines.push(
     `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((stream.file.size * 8) / Math.max(1, seconds))},CODECS=${quoted(codecs.join(","))}` +
-      `,RESOLUTION=${stream.video.mp4.width}x${stream.video.mp4.height}${first ? ',AUDIO="audio"' : ""}${stream.subtitles.length > 0 ? ',SUBTITLES="subtitles"' : ""}`,
-    `video/0/index.m3u8?${query}`,
+      `${alone ? "" : `,RESOLUTION=${stream.video.mp4.width}x${stream.video.mp4.height}`}${first ? ',AUDIO="audio"' : ""}${stream.subtitles.length > 0 ? ',SUBTITLES="subtitles"' : ""}`,
+    // Told apart from the track itself: a player that finds them the same never finishes a switch to
+    // another track (hls.js).
+    alone ? `audio/${first.track.n}/index.m3u8?${query}&main=1` : `video/0/index.m3u8?${query}`,
   );
   return `${lines.join("\n")}\n`;
 }

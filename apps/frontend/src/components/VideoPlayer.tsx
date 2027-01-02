@@ -37,6 +37,8 @@ import {
 import { UpNextCard, UpNextEndScreen } from "./UpNext";
 import TrickplayPreview from "./TrickplayPreview";
 import { useTrickplay } from "../lib/trickplay";
+import type { PictureFailure } from "../lib/hevc/picture";
+import { usePicture } from "../lib/hevc/usePicture";
 import { useHls } from "../lib/useHls";
 import { ALL_FEATURES } from "../lib/players";
 import {
@@ -89,7 +91,14 @@ type Props = {
   streamUrl?: string | null;
   /** Set when that address is the library's own file (LibraryPlayer): its tracks by their number in
    * it, in the order the stream lists them. */
-  library?: { audio: { n: number; title: string | null }[]; subtitles: number[] } | null;
+  library?: {
+    audio: { n: number; title: string | null }[];
+    subtitles: number[];
+    /** Set when this browser can't decode the picture: it's drawn from here, and the address above
+     * is the sound alone (see lib/hevc). */
+    pictureUrl?: string | null;
+    onPictureFailed?: (reason: PictureFailure, positionSeconds: number) => void;
+  } | null;
   /** Which controls to show; everything by default. */
   features?: PlayerFeatures;
   /** The ways this title can be played, for the source menu. */
@@ -246,7 +255,12 @@ export default function VideoPlayer({
     const at = videoRef.current?.currentTime ?? 0;
     onFailedRef.current?.(at > 0 ? at : null);
   }, []);
-  const hls = useHls(videoRef, streamUrl, reportFailed, library ? resumeAt : -1);
+  const hls = useHls(videoRef, streamUrl, reportFailed, library ? resumeAt : -1, !!library);
+  const pictureRef = useRef<HTMLCanvasElement>(null);
+  const pictureUrl = library?.pictureUrl ?? null;
+  usePicture(videoRef, pictureRef, pictureUrl, resumeAt, hls.shift, (reason) =>
+    library?.onPictureFailed?.(reason, videoRef.current?.currentTime ?? 0),
+  );
   const [streamHeight, setStreamHeight] = useState<number | null>(null);
 
   // "auto" starts unresolved (null) — see QualitySection/the Auto-mode heuristic — so it behaves
@@ -892,7 +906,8 @@ export default function VideoPlayer({
     else video.pause();
   };
 
-  const canPip = document.pictureInPictureEnabled === true;
+  // A picture drawn beside the video element doesn't go with it.
+  const canPip = document.pictureInPictureEnabled === true && !pictureUrl;
   const togglePip = () => {
     const action = document.pictureInPictureElement ? document.exitPictureInPicture() : videoRef.current?.requestPictureInPicture();
     // Refused before anything has loaded.
@@ -1282,7 +1297,9 @@ export default function VideoPlayer({
       onMouseMove={showControls}
       onMouseLeave={() => isPlaying && !settingsOpen && !episodesOpen && setControlsVisible(false)}
     >
-      <video ref={videoRef} src={src} autoPlay={features.autoplay} className="h-full w-full" onClick={togglePlay}>
+      {/* Under the video element, which shows nothing but the subtitles then. */}
+      {pictureUrl && <canvas ref={pictureRef} className="absolute inset-0 h-full w-full object-contain" aria-hidden />}
+      <video ref={videoRef} src={src} autoPlay={features.autoplay} className="relative h-full w-full" onClick={togglePlay}>
         {isNative &&
           subtitleUrls.map((s) => (
             <track key={s.index} kind="subtitles" src={s.url} srcLang={s.srcLang} label={s.label} />

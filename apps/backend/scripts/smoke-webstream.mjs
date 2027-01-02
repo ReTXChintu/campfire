@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { openMatroska } from "../src/lib/matroska.ts";
 import { initSegment, samplesIn } from "../src/lib/fmp4.ts";
+import { kindOf, readInit, readPiece, readPlaylist, withStartCodes } from "../../frontend/src/lib/hevc/pieces.ts";
 import { audioPiece, masterPlaylist, mediaPlaylist, openWebStream, readStretch, subtitlePiece, subtitleText, videoPiece } from "../src/lib/webStream.ts";
 
 let passed = 0;
@@ -172,6 +173,21 @@ for (const [what, options] of [["a file", {}], ["a file whose clusters don't say
     const list = mediaPlaylist(stream, "token=t", "m4s");
     const total = [...list.matchAll(/#EXTINF:([\d.]+)/g)].reduce((sum, m) => sum + Number(m[1]), 0);
     check("as long as the film, every address with the token", Math.abs(total - 24) < 0.01 && list.match(/token=t/g).length === stream.pieces.length + 1 && list.includes("#EXT-X-ENDLIST"), total);
+
+    console.log("\nfor a page that decodes the picture itself (the web app's lib/hevc)");
+    const sound = masterPlaylist(stream, "token=t", names, 1, true);
+    check("the sound alone, every track of it", !/video\/0|hvc1|RESOLUTION/.test(sound) && sound.includes('CODECS="mp4a.40.2,opus",AUDIO="audio"') && sound.includes("\naudio/1/index.m3u8?token=t&main=1") && sound.split("TYPE=AUDIO").length === 3, sound);
+    const bytes = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+    const told = readInit(bytes(init));
+    check("the page reads the picture's shape, colours and headers", told?.width === 1920 && told.height === 1080 && told.lengthSize === 4 && told.timescale === stream.ticks && told.colour !== null && told.headers.length === 4 * 9 && told.headers[3] === 1, told);
+    const read = pieces.flatMap((p, i) => readPiece(bytes(videoPiece(stream, p, i)), told.timescale));
+    check("and every picture, whole and at its own time", read.length === frames[VIDEO].length && read.every((f, i) => { const m = frames[VIDEO][i]; return Math.abs(f.pts * 1000 - m.time) < 1 && f.key === m.key && Buffer.from(f.data).equals(m.data); }), { read: read.length, made: frames[VIDEO].length });
+    const places = readPlaylist(list, "http://here/api/web-stream/x/video/0/index.m3u8?token=t");
+    check("and where each piece begins", places.pieces.length === stream.pieces.length && places.init === "http://here/api/web-stream/x/video/0/init.mp4?token=t" && places.pieces.every((p, i) => i === 0 ? p.start === 0 : p.start > places.pieces[i - 1].start));
+    const unit = (type, layer, ...rest) => { const b = Buffer.from([type << 1, layer + 1, ...rest]); const n = Buffer.alloc(4); n.writeUInt32BE(b.length); return Buffer.concat([n, b]); };
+    const kind = (...units) => kindOf(new Uint8Array(Buffer.concat(units)), 4);
+    check("a picture nothing else needs is told from one that's needed", kind(unit(35, 0), unit(0, 0, 1)).spare && !kind(unit(1, 0, 1)).spare && !kind(unit(21, 0, 1)).spare && kind(unit(8, 0, 1)).leading && !kind(unit(1, 0, 1)).leading);
+    check("lengths become start codes", Buffer.from(withStartCodes(new Uint8Array(Buffer.concat([unit(35, 0, 7), unit(1, 0, 9)])), 4)).equals(hex("00000001 46 01 07 00000001 02 01 09")));
   }
 }
 

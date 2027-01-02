@@ -13,5 +13,5 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
     },
   },
-  { ignores: ["dist/**"] },
+  { ignores: ["dist/**", "src/vendor/**"] },
 );

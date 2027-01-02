@@ -7,6 +7,7 @@ const desktopAppDownloadUrl = import.meta.env.VITE_DESKTOP_APP_DOWNLOAD_URL;
 const REASONS = {
   file: "Browsers can't open this file. The Windows and Android apps play any format",
   codec: "This browser can't decode this video. Microsoft Edge on Windows and Safari often can, and the Windows and Android apps play any format",
+  slow: "This device isn't fast enough to play this video in a browser. The Windows and Android apps play any format",
   failed: "This didn't play in the browser. Reload the page to try again, or use the Windows or Android app, which plays any format",
 };
 

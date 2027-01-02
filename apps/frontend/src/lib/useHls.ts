@@ -11,9 +11,11 @@ type HlsState = {
   audioTracks: HlsTrack[];
   audioIndex: number;
   subtitles: HlsTrack[];
+  /** What was taken off the file's own times to get the player's, in seconds. */
+  shift: number;
 };
 
-const EMPTY: HlsState = { heights: [], activeHeight: null, audioTracks: [], audioIndex: -1, subtitles: [] };
+const EMPTY: HlsState = { heights: [], activeHeight: null, audioTracks: [], audioIndex: -1, subtitles: [], shift: 0 };
 
 /** A fatal error is worth this many attempts at carrying on before the source counts as failed. */
 const MAX_RECOVERIES = 2;
@@ -26,6 +28,9 @@ export function useHls(
   onFatal: () => void,
   /** Where to start, so the beginning isn't fetched first only to be jumped away from. */
   startAt = -1,
+  /** For the library's own files, where there's nothing better to move on to: a slow moment at Drive
+   * is waited out, and a failure before anything has played is tried again like any other. */
+  patient = false,
 ) {
   const [state, setState] = useState<HlsState>(EMPTY);
   const hlsRef = useRef<Hls | null>(null);
@@ -58,13 +63,19 @@ export function useHls(
           else fail();
           return;
         }
-        const hls = new HlsClass({ backBufferLength: 60, startPosition: startAtRef.current });
+        const pieces = HlsClass.DefaultConfig.fragLoadPolicy.default;
+        const hls = new HlsClass({
+          backBufferLength: 60,
+          startPosition: startAtRef.current,
+          ...(patient && { fragLoadPolicy: { default: { ...pieces, maxTimeToFirstByteMs: 40_000 } } }),
+        });
         hlsRef.current = hls;
         const label = (t: { name?: string; lang?: string }, i: number) => t.name || t.lang || `Track ${i + 1}`;
         hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
           const heights = [...new Set(hls.levels.map((l) => l.height).filter((h) => h > 0))];
           patch({ heights: heights.sort((a, b) => b - a) });
         });
+        hls.on(HlsClass.Events.INIT_PTS_FOUND, (_e, data) => patch({ shift: data.initPTS / data.timescale }));
         hls.on(HlsClass.Events.LEVEL_SWITCHED, (_e, data) => {
           patch({ activeHeight: hls.levels[data.level]?.height || null });
         });
@@ -84,7 +95,7 @@ export function useHls(
           if (!data.fatal || cancelled) return;
           console.warn(`Stream: ${data.details}`, data.error?.message ?? "");
           // Nothing has played yet: there is nothing to recover, so go straight to the next source.
-          const started = video.readyState > 0;
+          const started = video.readyState > 0 || patient;
           if (!started || recoveries >= MAX_RECOVERIES) {
             fail();
             return;
@@ -105,7 +116,7 @@ export function useHls(
       video.removeAttribute("src");
       setState(EMPTY);
     };
-  }, [url, videoRef]);
+  }, [url, videoRef, patient]);
 
   /** Null goes back to choosing by itself. */
   const setHeight = useCallback((height: number | null) => {

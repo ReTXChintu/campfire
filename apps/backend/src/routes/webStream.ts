@@ -21,7 +21,8 @@ import {
  *   GET /api/web-stream/:fileId → { url, video, audio, subtitles }: the address, the video codec for
  *     the browser to say whether it has it, and the tracks on offer, in order. `url`
  *     is null when no browser could play it.
- *   GET /api/web-stream/:fileId/index.m3u8 and what it points at, with the token in the address.
+ *   GET /api/web-stream/:fileId/index.m3u8 and what it points at, with the token in the address;
+ *     `sound=1` leaves the picture out, for a page that decodes it itself.
  */
 const router = Router();
 
@@ -143,7 +144,7 @@ router.get("/:fileId/index.m3u8", requireMediaAccess("fileId"), (req, res) =>
   withFile(req.params.fileId, res, async ({ stream }) => {
     const video = await getCatalogVideo(req.params.fileId);
     const names = video?.tracks ? effectiveTracks(video.tracks, (await namingForVideo(video)).merged) : { audio: [], subtitles: [] };
-    sendPlaylist(res, masterPlaylist(stream, queryFor(req.query.token), names, Number(req.query.audio) || null));
+    sendPlaylist(res, masterPlaylist(stream, queryFor(req.query.token), names, Number(req.query.audio) || null, req.query.sound === "1"));
   }),
 );
 
