@@ -5,6 +5,7 @@ import { ConnectionState, Room, RoomEvent, type Participant } from "livekit-clie
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import VideoPlayer from "../components/VideoPlayer";
 import DesktopAppRequiredNotice from "../components/DesktopAppRequiredNotice";
+import LibraryPlayer from "../components/LibraryPlayer";
 import EmbedPlayer from "../components/EmbedPlayer";
 import PartyFollowBar from "../components/PartyFollowBar";
 import StreamPlayer from "../components/StreamPlayer";
@@ -232,7 +233,10 @@ export default function WatchPage() {
   // A companion device never holds playback control, even the host's own — so `isHost` here means
   // specifically "this session may control playback," not just "this account owns the party."
   const isHost = (joinedTokenData?.isHost ?? party?.hostUserId === user?.userId) && deviceRole === "main";
-  const syncEnabled = !!partyId && video?.seekMode === "native";
+  // An MKV plays here when the browser can decode what's in it, which its player finds out.
+  const [mkv, setMkv] = useState<{ fileId: string; playable: boolean } | null>(null);
+  const playsHere = video?.seekMode === "native" || (video?.seekMode === "raw" && mkv?.fileId === video.fileId ? mkv.playable : null);
+  const syncEnabled = !!partyId && playsHere === true;
   // A party on another site's player. Campfire can hear that player but not command it, so the
   // party is "follow along" (lib/partyFollow.ts, PartyFollowBar) instead of synced.
   const following = !!partyId && !!party && (player?.kind === "frame" || player?.kind === "embed");
@@ -768,9 +772,8 @@ export default function WatchPage() {
       <PartyRoomProvider room={partyId && !partyLoadFailed ? room : null} steady={followable}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
           <div className="relative min-w-0 flex-1">
-            {/* Only browser-native formats play here; everything else (MKV, or anything that would
-                need the live ffmpeg remux) is handed off to the apps, which play any container
-                directly via libmpv. */}
+            {/* What a browser opens, and an MKV in pieces; anything else (which would need the live
+                ffmpeg remux) is handed off to the apps, which play any container via libmpv. */}
             {!partyId && (selected === null || failedHere) ? (
               <SourcePanel
                 title={fullTitle}
@@ -877,6 +880,15 @@ export default function WatchPage() {
                 features={player.features}
                 onFailed={(position) => playerFailed(player.id, position)}
               />
+            ) : video.seekMode === "raw" ? (
+              <LibraryPlayer
+                key={`${video.fileId}-drive`}
+                {...playerProps}
+                startAudio={video.startAudio ?? null}
+                features={player?.kind === "drive" ? player.features : undefined}
+                onPlayable={(playable) => setMkv({ fileId: video.fileId, playable })}
+                watchPartySync={watchPartySyncProp}
+              />
             ) : video.seekMode !== "native" ? (
               <DesktopAppRequiredNotice
                 title={video.title ?? "This video"}
@@ -928,7 +940,7 @@ export default function WatchPage() {
         </div>
       </PartyRoomProvider>
 
-      {!partyId && !failedHere && player?.kind === "drive" && video.seekMode !== "native" && sources.length > 1 && (
+      {!partyId && !failedHere && player?.kind === "drive" && (playsHere === false || video.seekMode === "restart") && sources.length > 1 && (
         <div className="mt-4">
           <SourcePanel
             title={fullTitle}
@@ -1222,7 +1234,7 @@ function PartySidePanel(props: PartySidePanelProps) {
         </button>
       </div>
 
-      {!syncEnabled && <p className="text-xs text-amber-300">Playback sync requires converted/native video</p>}
+      {!syncEnabled && <p className="text-xs text-amber-300">This browser can't play this video, so it isn't kept in step</p>}
 
       <div className="flex flex-wrap gap-2">
         <button

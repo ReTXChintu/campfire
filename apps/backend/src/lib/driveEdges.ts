@@ -9,6 +9,7 @@ import { env } from "../config/env";
 import { getDb } from "./mongodb";
 import { readDriveHeader, streamFile } from "./drive";
 import type { CatalogVideo } from "./catalogVideos";
+import { element, ID, seekEntries, type ReadBytes } from "./matroska";
 
 /**
  * The start and the index of every library file, kept on this server's disk, so opening a video or
@@ -45,69 +46,14 @@ export type FileLayout = {
   error: string | null;
 };
 
-/** Reads bytes `start`..`end` (inclusive); fewer when the file ends first. */
-export type ReadBytes = (start: number, end: number) => Promise<Buffer>;
 export type Parts = { headBytes: number; tailStart: number | null; problem: FileProblem | null };
 
 // ---- Reading a file's layout ------------------------------------------------------------------
 
-type Element = { id: number; start: number; size: number };
-
-/** One EBML element's id, where its content starts and how long it is (Infinity when unstated). */
-function element(buf: Buffer, at: number): Element | null {
-  if (at >= buf.length) return null;
-  const idLength = Math.clz32(buf[at]!) - 23;
-  if (idLength > 4 || at + idLength >= buf.length) return null;
-  const id = buf.readUIntBE(at, idLength);
-  const sizeAt = at + idLength;
-  const sizeLength = Math.clz32(buf[sizeAt]!) - 23;
-  if (sizeLength > 8 || sizeAt + sizeLength > buf.length) return null;
-  let size = buf[sizeAt]! & (0xff >> sizeLength);
-  let unknown = size === 0xff >> sizeLength;
-  for (let i = 1; i < sizeLength; i++) {
-    size = size * 256 + buf[sizeAt + i]!;
-    if (buf[sizeAt + i] !== 0xff) unknown = false;
-  }
-  return { id, start: sizeAt + sizeLength, size: unknown ? Infinity : size };
-}
-
-const EBML = 0x1a45dfa3, SEGMENT = 0x18538067, SEEK_HEAD = 0x114d9b74, SEEK = 0x4dbb, SEEK_ID = 0x53ab, SEEK_POSITION = 0x53ac;
-const CUES = 0x1c53bb6b, CLUSTER = 0x1f43b675;
-
-function unsigned(buf: Buffer, e: Element): number {
-  let value = 0;
-  for (let i = 0; i < e.size && e.start + i < buf.length; i++) value = value * 256 + buf[e.start + i]!;
-  return value;
-}
-
-/** What a SeekHead points at, as places in the file. */
-function seekEntries(buf: Buffer, head: Element, segmentStart: number): { id: number; at: number }[] {
-  const entries: { id: number; at: number }[] = [];
-  const end = Math.min(buf.length, head.start + head.size);
-  for (let at = head.start; at < end; ) {
-    const seek = element(buf, at);
-    if (!seek || seek.size === Infinity) break;
-    if (seek.id === SEEK) {
-      let id: number | null = null;
-      let position: number | null = null;
-      for (let p = seek.start; p < seek.start + seek.size; ) {
-        const field = element(buf, p);
-        if (!field || field.size === Infinity) break;
-        if (field.id === SEEK_ID) id = unsigned(buf, field);
-        if (field.id === SEEK_POSITION) position = unsigned(buf, field);
-        p = field.start + field.size;
-      }
-      if (id != null && position != null) entries.push({ id, at: segmentStart + position });
-    }
-    at = seek.start + seek.size;
-  }
-  return entries;
-}
-
 async function matroska(read: ReadBytes, size: number, probe: Buffer): Promise<Parts> {
   const header = element(probe, 0);
   const segment = header && element(probe, header.start + header.size);
-  if (!segment || segment.id !== SEGMENT) return { headBytes: 0, tailStart: null, problem: null };
+  if (!segment || segment.id !== ID.segment) return { headBytes: 0, tailStart: null, problem: null };
 
   // Everything before the first picture. A file with fonts attached up front has it past the first
   // read, so its elements are stepped over one at a time.
@@ -122,29 +68,29 @@ async function matroska(read: ReadBytes, size: number, probe: Buffer): Promise<P
       offset = at;
     }
     const found = element(buf, at - offset);
-    if (!found || found.id === CLUSTER) break;
-    if (found.id === CUES) cuesInFront = true;
-    if (found.id === SEEK_HEAD) pointed.push(...seekEntries(buf, found, segment.start));
+    if (!found || found.id === ID.cluster) break;
+    if (found.id === ID.cues) cuesInFront = true;
+    if (found.id === ID.seekHead) pointed.push(...seekEntries(buf, found, segment.start));
     if (found.size === Infinity) break;
     at = offset + found.start + found.size;
   }
   const firstCluster = Math.min(at, size);
 
   // Some files' first SeekHead only points at a second one further on.
-  for (const second of pointed.filter((p) => p.id === SEEK_HEAD && p.at > firstCluster && p.at < size).slice(0, 2)) {
+  for (const second of pointed.filter((p) => p.id === ID.seekHead && p.at > firstCluster && p.at < size).slice(0, 2)) {
     const buf = await read(second.at, Math.min(size - 1, second.at + 4095));
     const found = element(buf, 0);
-    if (found?.id === SEEK_HEAD) pointed.push(...seekEntries(buf, found, segment.start));
+    if (found?.id === ID.seekHead) pointed.push(...seekEntries(buf, found, segment.start));
   }
 
   const headBytes = Math.min(size, firstCluster + HEAD_BYTES);
-  const cutShort = (segment.size !== Infinity && segment.start + segment.size > size) || pointed.some((p) => p.id === CUES && p.at >= size);
-  const cues = pointed.find((p) => p.id === CUES && p.at < size)?.at ?? null;
-  const cuesReal = cues != null && element(await read(cues, Math.min(size - 1, cues + 15)), 0)?.id === CUES;
+  const cutShort = (segment.size !== Infinity && segment.start + segment.size > size) || pointed.some((p) => p.id === ID.cues && p.at >= size);
+  const cues = pointed.find((p) => p.id === ID.cues && p.at < size)?.at ?? null;
+  const cuesReal = cues != null && element(await read(cues, Math.min(size - 1, cues + 15)), 0)?.id === ID.cues;
   const problem: FileProblem | null = cutShort ? "cut-short" : cuesInFront || cuesReal ? null : "no-index";
 
   // From the first thing at the end a player looks up (fonts, chapters, tags, the index) on.
-  const later = pointed.filter((p) => p.id !== CLUSTER && p.at > firstCluster && p.at < size).map((p) => p.at);
+  const later = pointed.filter((p) => p.id !== ID.cluster && p.at > firstCluster && p.at < size).map((p) => p.at);
   let tailStart = later.length > 0 ? Math.min(...later) : null;
   if (tailStart != null && size - tailStart > MAX_PART) tailStart = cuesReal && size - cues <= MAX_PART ? cues : null;
   return { headBytes, tailStart, problem };
@@ -182,7 +128,7 @@ async function mp4(read: ReadBytes, size: number, probe: Buffer): Promise<Parts>
 export async function readLayout(read: ReadBytes, size: number): Promise<Parts> {
   const probe = await read(0, Math.min(size, PROBE_BYTES) - 1);
   let parts: Parts = { headBytes: 0, tailStart: null, problem: null };
-  if (probe.length >= 12 && probe.readUInt32BE(0) === EBML) parts = await matroska(read, size, probe);
+  if (probe.length >= 12 && probe.readUInt32BE(0) === ID.ebml) parts = await matroska(read, size, probe);
   else if (probe.length >= 12 && probe.toString("latin1", 4, 8) === "ftyp") parts = await mp4(read, size, probe);
   if (parts.headBytes > MAX_PART) parts.headBytes = Math.min(size, HEAD_BYTES);
   // A short file's two parts meet: it's all kept in one.
@@ -383,4 +329,39 @@ export async function sendKept(
     }
   }
   return true;
+}
+
+/** A library file to read bytes of (lib/webStream.ts): from what's kept of it where that has them,
+ * else from Drive. Reading fails if the file is replaced in Drive in the meantime. */
+export async function openLibraryFile(fileId: string): Promise<{ size: number; read: ReadBytes }> {
+  const kept = isFileId(fileId) ? await keptOf(fileId) : null;
+  const size = kept?.size ?? (await driveBytes(fileId, 0, 0)).size;
+  if (!size) throw new Error("Drive didn't say how long the file is");
+  const fromDisk = async (part: "head" | "tail", from: number, start: number, end: number) => {
+    const file = await open(partPath(env.driveEdgesDir, fileId, part)).catch(() => null);
+    if (!file) return null;
+    try {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(end - start + 1), 0, end - start + 1, start - from);
+      return bytesRead === buffer.length ? buffer : null;
+    } finally {
+      await file.close();
+    }
+  };
+  return {
+    size,
+    read: async (start, wanted) => {
+      const end = Math.min(wanted, size - 1);
+      if (end < start) return Buffer.alloc(0);
+      let local: Buffer | null = null;
+      if (kept && end < kept.headBytes) local = await fromDisk("head", 0, start, end);
+      else if (kept?.tailStart != null && start >= kept.tailStart) local = await fromDisk("tail", kept.tailStart, start, end);
+      if (local) return local;
+      const sent = await driveBytes(fileId, start, end);
+      if (sent.size !== size) {
+        known.set(fileId, { kept: null, at: Date.now() });
+        throw new Error(`the file is ${sent.size} bytes long now, not ${size}`);
+      }
+      return sent.bytes;
+    },
+  };
 }

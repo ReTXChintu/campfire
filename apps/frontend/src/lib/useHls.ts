@@ -20,12 +20,20 @@ const MAX_RECOVERIES = 2;
 
 /** Plays an HLS address in a `<video>`, adapting quality by itself. `onFatal` is called once, when
  * it can't start or can't carry on. hls.js is only downloaded when there is something to play. */
-export function useHls(videoRef: RefObject<HTMLVideoElement | null>, url: string | null, onFatal: () => void) {
+export function useHls(
+  videoRef: RefObject<HTMLVideoElement | null>,
+  url: string | null,
+  onFatal: () => void,
+  /** Where to start, so the beginning isn't fetched first only to be jumped away from. */
+  startAt = -1,
+) {
   const [state, setState] = useState<HlsState>(EMPTY);
   const hlsRef = useRef<Hls | null>(null);
   const onFatalRef = useRef(onFatal);
+  const startAtRef = useRef(startAt);
   useEffect(() => {
     onFatalRef.current = onFatal;
+    startAtRef.current = startAt;
   });
 
   useEffect(() => {
@@ -50,7 +58,7 @@ export function useHls(videoRef: RefObject<HTMLVideoElement | null>, url: string
           else fail();
           return;
         }
-        const hls = new HlsClass({ backBufferLength: 60 });
+        const hls = new HlsClass({ backBufferLength: 60, startPosition: startAtRef.current });
         hlsRef.current = hls;
         const label = (t: { name?: string; lang?: string }, i: number) => t.name || t.lang || `Track ${i + 1}`;
         hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
@@ -74,6 +82,7 @@ export function useHls(videoRef: RefObject<HTMLVideoElement | null>, url: string
         });
         hls.on(HlsClass.Events.ERROR, (_e, data) => {
           if (!data.fatal || cancelled) return;
+          console.warn(`Stream: ${data.details}`, data.error?.message ?? "");
           // Nothing has played yet: there is nothing to recover, so go straight to the next source.
           const started = video.readyState > 0;
           if (!started || recoveries >= MAX_RECOVERIES) {

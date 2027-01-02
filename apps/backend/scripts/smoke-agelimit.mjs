@@ -171,6 +171,8 @@ try {
   check("a folder's thumbnail token goes by the folder", (await get("/api/media-token?fileId=show")).status === 200 && (await get("/api/media-token?fileId=grown")).status === 403);
   check("the stream itself is refused", (await get("/api/stream/adult")).status === 403);
   check("and a source's stream", (await get("/api/source-stream/drive/adult")).status === 403);
+  check("nor the file in pieces for a browser", (await get("/api/web-stream/adult")).status === 403 && (await get("/api/web-stream/epA/index.m3u8")).status === 403);
+  check("while what fits is answered", (await get("/api/web-stream/kids")).status === 200);
 
   // ---- TMDb at large ----
   check("Home has no feed", (await get("/api/feed")).body.available === false);

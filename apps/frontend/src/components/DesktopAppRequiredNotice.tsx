@@ -4,21 +4,28 @@ import Poster from "./Poster";
 const mobileAppDownloadUrl = import.meta.env.VITE_MOBILE_APP_DOWNLOAD_URL;
 const desktopAppDownloadUrl = import.meta.env.VITE_DESKTOP_APP_DOWNLOAD_URL;
 
+const REASONS = {
+  file: "Browsers can't open this file. The Windows and Android apps play any format",
+  codec: "This browser can't decode this video. Microsoft Edge on Windows and Safari often can, and the Windows and Android apps play any format",
+  failed: "This didn't play in the browser. Reload the page to try again, or use the Windows or Android app, which plays any format",
+};
+
 /**
- * Shown in place of the player when a title is in a container the browser cannot play (anything
- * that isn't MP4/WebM/Ogg — the backend tells us via `seekMode !== "native"`). This is a real and
- * fairly common state, so it is a card with somewhere to go rather than a grey dead end: the
- * artwork stays, the reason is stated plainly, and the two builds that *can* play it are one click
- * away. It never claims to know the container's name — the watch endpoint doesn't send one.
+ * Shown in place of the player when this browser can't play a library file: an old format (AVI, WMV),
+ * or an MKV whose video it has no decoder for (see LibraryPlayer). A card with somewhere to go
+ * rather than a grey dead end: the artwork stays, the reason is stated plainly, and the two builds
+ * that *can* play it are one click away.
  */
 export default function DesktopAppRequiredNotice({
   title,
   fileId,
   backHref,
+  reason = "file",
 }: {
   title: string;
   fileId?: string;
   backHref?: string;
+  reason?: keyof typeof REASONS;
 }) {
   const hasApps = Boolean(desktopAppDownloadUrl || mobileAppDownloadUrl);
 
@@ -34,9 +41,7 @@ export default function DesktopAppRequiredNotice({
           </span>
           <h2 className="mt-2.5 font-display text-3xl leading-none tracking-wide text-white">{title}</h2>
           <p className="mt-3 max-w-xl text-sm text-text-secondary">
-            Browsers only play MP4, WebM and Ogg. This title is in another container, so Campfire
-            hands it to the Windows or Android app, which plays any format natively — same account,
-            same watch progress, same subtitles.
+            {REASONS[reason]}, with the same account and your place kept.
           </p>
 
           <div className="mt-5 flex flex-wrap gap-2.5">

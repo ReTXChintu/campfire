@@ -1,8 +1,14 @@
-/** What the browser can actually play: the backend only serves a native (seekable) stream for
- * these containers, everything else is handed off to the desktop/mobile apps. The watch page
- * learns this authoritatively from `video.seekMode`; a catalog list item only carries a mimeType,
- * which is enough to warn before the click. */
-const BROWSER_PLAYABLE = ["video/mp4", "video/webm", "video/ogg", "video/stream"];
+/** What a browser can play: these as they are, and an MKV handed over in pieces (LibraryPlayer), as
+ * long as it can decode what's inside. A catalog list item only carries a mimeType, so that last
+ * part is found out on the watch page; anything else is for the apps. */
+const BROWSER_PLAYABLE = ["video/mp4", "video/webm", "video/ogg", "video/stream", "video/x-matroska", "video/matroska", "video/mkv"];
+
+/** Whether this browser decodes a video codec ("hvc1.2.4.L120.90"). An iPhone has the newer of the
+ * two ways of asking. */
+export function hasVideoCodec(codec: string): boolean {
+  const source = (globalThis as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource ?? globalThis.MediaSource;
+  return !!source && source.isTypeSupported(`video/mp4; codecs="${codec}"`);
+}
 
 export function playsInBrowser(mimeType: string): boolean {
   return BROWSER_PLAYABLE.includes(mimeType.split(";")[0].trim().toLowerCase());
@@ -17,6 +23,8 @@ export function formatLabel(mimeType: string): string {
     webm: "WEBM",
     ogg: "OGG",
     "x-matroska": "MKV",
+    matroska: "MKV",
+    mkv: "MKV",
     "x-msvideo": "AVI",
     quicktime: "MOV",
     "x-ms-wmv": "WMV",

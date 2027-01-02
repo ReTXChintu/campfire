@@ -76,8 +76,9 @@ type Props = {
   initialAudioLanguage: string | null;
   initialAudioTitle: string | null;
   /** Where the server says to start (this video's pick, the series' last pick, the viewer's
-   * profile languages, the admin default — in that order). Only an uploaded subtitle or "off" can
-   * be shown here; an embedded pick, or none, leaves the initialSubtitle* logic to decide. */
+   * profile languages, the admin default — in that order). An embedded
+   * pick can only be shown from a `library` stream; elsewhere, or with none, the initialSubtitle*
+   * logic decides. */
   startSubtitle?: StartSubtitle | null;
   /** The up-next card's choice and the end screen's "more like this" (lib/upNext.ts); absent from
    * an older backend, which keeps the plain "Next Episode" button. */
@@ -86,6 +87,9 @@ type Props = {
   /** An HLS address to play instead of the Drive file (a video host — see StreamPlayer). Goes with
    * `seekMode="native"`: it's just as directly seekable. */
   streamUrl?: string | null;
+  /** Set when that address is the library's own file (LibraryPlayer): its tracks by their number in
+   * it, in the order the stream lists them. */
+  library?: { audio: { n: number; title: string | null }[]; subtitles: number[] } | null;
   /** Which controls to show; everything by default. */
   features?: PlayerFeatures;
   /** The ways this title can be played, for the source menu. */
@@ -198,6 +202,7 @@ export default function VideoPlayer({
   upNext = null,
   suggestions = [],
   streamUrl = null,
+  library = null,
   features = ALL_FEATURES,
   sources,
   onFailed,
@@ -205,6 +210,7 @@ export default function VideoPlayer({
 }: Props) {
   const isNative = seekMode === "native";
   const isStream = streamUrl != null;
+  const resumeAt = !initialCompleted && initialPositionSeconds > MIN_RESUME_SECONDS ? initialPositionSeconds : -1;
   const syncEnabled = !!watchPartySync?.enabled && isNative;
   // Anyone without playback control can't seek/skip/change speed during a synced party — those
   // actions would silently desync them until the controller's next broadcast, with no indication
@@ -230,7 +236,7 @@ export default function VideoPlayer({
 
   const { data: mediaToken } = useMediaToken(fileId);
   // Made from the Drive file, which a hosted stream exists to spare.
-  const trickplay = useTrickplay(isStream ? null : fileId);
+  const trickplay = useTrickplay(isStream && !library ? null : fileId);
 
   const onFailedRef = useRef(onFailed);
   useEffect(() => {
@@ -240,7 +246,7 @@ export default function VideoPlayer({
     const at = videoRef.current?.currentTime ?? 0;
     onFailedRef.current?.(at > 0 ? at : null);
   }, []);
-  const hls = useHls(videoRef, streamUrl, reportFailed);
+  const hls = useHls(videoRef, streamUrl, reportFailed, library ? resumeAt : -1);
   const [streamHeight, setStreamHeight] = useState<number | null>(null);
 
   // "auto" starts unresolved (null) — see QualitySection/the Auto-mode heuristic — so it behaves
@@ -296,6 +302,10 @@ export default function VideoPlayer({
   // resolve by name right away instead of waiting on probe the way restart-mode/audio do.
   const [nativeSubtitleIndex, setNativeSubtitleIndex] = useState<number | null>(() => {
     if (startSubtitle?.source === "off") return null;
+    if (startSubtitle?.source === "embedded" && library) {
+      const at = library.subtitles.indexOf(startSubtitle.n);
+      if (at >= 0) return STREAM_CAPTION_BASE + at;
+    }
     if (startSubtitle?.source === "external" && subtitles.some((s) => s.index === startSubtitle.index)) {
       return startSubtitle.index;
     }
@@ -1074,10 +1084,25 @@ export default function VideoPlayer({
       parentFolderId,
       positionSeconds: currentAbsoluteSeconds(),
       durationSeconds: effectiveDuration ?? 0,
-      subtitleSource: index != null ? "external" : "off",
-      subtitleIndex: isStream ? null : index,
+      // A file's own subtitles by their number in it, as the apps save them.
+      subtitleSource: index == null ? "off" : library && streamTrack ? "embedded" : "external",
+      subtitleIndex: library && streamTrack ? library.subtitles[streamTrack.index] : isStream && !library ? null : index,
       subtitleLanguage: track?.language ?? streamTrack?.language ?? null,
       subtitleTitle: track?.title ?? streamTrack?.label ?? null,
+    }).catch(() => {});
+  };
+
+  const changeStreamAudio = (index: number) => {
+    hls.setAudio(index);
+    const track = library?.audio[index];
+    if (!track) return;
+    apiPost("/api/progress", {
+      fileId,
+      parentFolderId,
+      positionSeconds: currentAbsoluteSeconds(),
+      durationSeconds: effectiveDuration ?? 0,
+      audioLanguage: hls.audioTracks[index]?.language ?? null,
+      audioTitle: track.title,
     }).catch(() => {});
   };
 
@@ -1380,7 +1405,8 @@ export default function VideoPlayer({
           view={menu}
           onClose={closePanels}
           quality={
-            !features.quality
+            // The library's file comes in the one quality it has.
+            !features.quality || library
               ? null
               : isStream
                 ? {
@@ -1410,7 +1436,7 @@ export default function VideoPlayer({
                 }
               : null
           }
-          audio={isStream ? { tracks: hls.audioTracks, selected: hls.audioIndex, onSelect: hls.setAudio } : null}
+          audio={isStream ? { tracks: hls.audioTracks, selected: hls.audioIndex, onSelect: changeStreamAudio } : null}
           speed={locked ? null : { options: SPEED_OPTIONS, selected: speed, onSelect: changeSpeed }}
           source={
             sources && features.sourceMenu
@@ -1619,7 +1645,7 @@ export default function VideoPlayer({
                 <CaptionsIcon className="h-5 w-5" />
               </button>
             )}
-            {isNative && features.quality && (
+            {isNative && features.quality && !library && (
               <button
                 type="button"
                 onClick={() => openMenu("quality")}

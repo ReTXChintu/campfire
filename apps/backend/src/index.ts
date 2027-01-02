@@ -44,6 +44,7 @@ import { ensureIndexes as ensureNotificationIndexes } from "./lib/notifications"
 import { startAiringChecks } from "./lib/airings";
 import sourceRoutes from "./routes/sources";
 import sourceStreamRoutes from "./routes/sourceStream";
+import webStreamRoutes from "./routes/webStream";
 import downloadRoutes from "./routes/downloads";
 
 import adminScanRoutes from "./routes/admin/scan";
@@ -97,6 +98,7 @@ app.use("/api/recap", recapRoutes);
 app.use("/api/trakt", traktRoutes);
 app.use("/api/sources", sourceRoutes);
 app.use("/api/source-stream", sourceStreamRoutes);
+app.use("/api/web-stream", webStreamRoutes);
 app.use("/api/downloads", downloadRoutes);
 
 app.use("/api/admin/scan", adminScanRoutes);
