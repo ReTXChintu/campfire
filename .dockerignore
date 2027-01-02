@@ -13,6 +13,7 @@ apps/backend/artwork
 apps/backend/trickplay
 apps/backend/renditions
 apps/backend/request-images
+apps/backend/drive-edges
 apps/frontend/public/*.apk
 apps/frontend/public/*.exe
 apps/frontend/public/*.zip

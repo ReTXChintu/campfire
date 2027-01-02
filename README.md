@@ -109,7 +109,7 @@ Both apps only ever serve plain HTTP — put a reverse proxy (nginx, Caddy, a lo
 | Backend | the image's own | `PORT` | `/api/health/db` |
 | Web server | `node apps/frontend/serve.mjs` | `FRONTEND_PORT` | `/` |
 
-`/data` holds what must outlive it: `artwork`, `trickplay`, `renditions`, `request-images`, and `releases` with `Campfire.apk` and `Campfire.exe`. The `VITE_*` addresses are baked in by the workflow. The image has ffmpeg 6.1 from Ubuntu 24.04, the version the live server used before.
+`/data` holds what must outlive it: `artwork`, `trickplay`, `renditions`, `request-images`, `drive-edges` (a cache), and `releases` with `Campfire.apk` and `Campfire.exe`. The `VITE_*` addresses are baked in by the workflow. The image has ffmpeg 6.1 from Ubuntu 24.04, the version the live server used before.
 
 Publishing a GitHub Release builds the Android and Windows apps and copies them to `/opt/var/campfire-data/releases` on the server (`.github/workflows/release-deploy.yml`). Then deploy the same tag from the pass-port admin panel.
 

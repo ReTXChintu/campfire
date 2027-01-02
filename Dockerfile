@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg tini ca-
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
 ENV NODE_ENV=production FFMPEG_PATH=/usr/bin/ffmpeg FFPROBE_PATH=/usr/bin/ffprobe \
   ARTWORK_DIR=/data/artwork TRICKPLAY_DIR=/data/trickplay RENDITIONS_DIR=/data/renditions REQUEST_IMAGES_DIR=/data/request-images \
+  DRIVE_EDGES_DIR=/data/drive-edges \
   DOWNLOADS_DIR=/data/releases
 WORKDIR /app
 COPY --from=packages /app/node_modules ./node_modules
